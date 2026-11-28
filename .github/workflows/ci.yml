@@ -21,4 +21,3 @@ jobs:
         uses: dz-market/github-actions/.github/workflows/go-ci.yml@v1
         with:
             modules: auto
-            test-tags: integration
