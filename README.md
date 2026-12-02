@@ -20,6 +20,8 @@ Shared Go libraries for services.
 - [grpc](grpc) - server helpers and interceptors
 - [logctx](logctx) - context attributes for `slog` records
 - [logger](logger) - structured logging and context attributes
+- [security](security) - application security modules
+    - [jwt](security/jwt) - JWT support
 - [testkit](testkit) - shared test helpers
     - [integration](testkit/integration) - container setup for integration tests
         - [postgres](testkit/integration/postgres) - PostgreSQL setup with Goose migrations
