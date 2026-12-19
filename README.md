@@ -20,6 +20,8 @@ Shared Go libraries for services.
 - [grpc](grpc) - server helpers and interceptors
 - [logctx](logctx) - context attributes for `slog` records
 - [logger](logger) - structured logging and context attributes
+- [resilience](resilience) - fault tolerance and recovery
+    - [retry](resilience/retry) - retry operations on transient failures
 - [security](security) - application security modules
     - [jwt](security/jwt) - JWT support
 - [testkit](testkit) - shared test helpers
