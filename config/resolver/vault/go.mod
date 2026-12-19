@@ -1,6 +1,6 @@
 module github.com/dz-market/platform/config/resolver/vault
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/dz-market/platform/config v0.7.0

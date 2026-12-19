@@ -1,6 +1,6 @@
 module github.com/dz-market/platform/vault
 
-go 1.27.4
+go 1.27.5
 
 require github.com/hashicorp/vault/api v1.23.0
 
