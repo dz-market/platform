@@ -3,8 +3,11 @@ package retry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
+
+var ErrTimeout = errors.New("retry timeout")
 
 func Do[T any](ctx context.Context, opts Options, operation func(context.Context) (T, error)) (T, error) {
 	opts.setDefaults()
@@ -73,4 +76,12 @@ func wait(ctx context.Context, delay time.Duration) error {
 	case <-timer.C:
 		return nil
 	}
+}
+
+func timeoutError(timeout time.Duration, lastErr error) error {
+	if lastErr == nil {
+		return fmt.Errorf("%w after %s", ErrTimeout, timeout)
+	}
+
+	return fmt.Errorf("%w after %s: last operation error: %w", ErrTimeout, timeout, lastErr)
 }
