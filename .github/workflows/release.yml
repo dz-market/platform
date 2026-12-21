@@ -1,4 +1,4 @@
-name: Release module tags
+name: Release
 
 on:
     push:
@@ -7,6 +7,7 @@ on:
 
 permissions:
     contents: write
+    pull-requests: read
 
 concurrency:
     group: module-release
@@ -15,6 +16,7 @@ concurrency:
 jobs:
     tags:
         name: Tag modules
+        if: ${{ github.event_name == 'workflow_dispatch' || github.event.created }}
         runs-on: ubuntu-latest
         timeout-minutes: 10
 
@@ -35,3 +37,12 @@ jobs:
                 env:
                     RELEASE_REF: ${{ github.sha }}
                 run: go run ./cmd/tagrelease -root ../..
+
+    notes:
+        name: Release notes
+        needs: tags
+        if: ${{ github.event_name == 'push' && github.event.created }}
+        uses: dz-market/github-actions/.github/workflows/release-notes.yml@v0
+        with:
+            tag: ${{ github.ref_name }}
+            mode: multi
