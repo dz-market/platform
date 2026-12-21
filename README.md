@@ -21,6 +21,7 @@ Shared Go libraries for services.
 - [logctx](logctx) - context attributes for `slog` records
 - [logger](logger) - structured logging and context attributes
 - [resilience](resilience) - fault tolerance and recovery
+    - [health](resilience/health) - monitor dependency health and track service readiness
     - [retry](resilience/retry) - retry operations on transient failures
 - [security](security) - application security modules
     - [jwt](security/jwt) - JWT support
