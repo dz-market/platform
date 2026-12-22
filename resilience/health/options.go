@@ -15,6 +15,7 @@ type Options struct {
 	Timeout           time.Duration
 	FailureThreshold  int
 	RecoveryThreshold int
+	OnReadyChange     func(ready bool)
 }
 
 type DependencyOptions struct {

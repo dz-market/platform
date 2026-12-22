@@ -21,9 +21,14 @@ type Checker struct {
 
 	mu           sync.RWMutex
 	state        checkerState
+	ready        bool
 	dependencies map[string]*dependency
 	cancel       context.CancelFunc
 	checksDone   chan struct{}
+
+	pendingChanges    []bool
+	readyChanged      chan struct{}
+	notificationsDone chan struct{}
 }
 
 func New(opts Options) (*Checker, error) {
@@ -34,9 +39,11 @@ func New(opts Options) (*Checker, error) {
 	}
 
 	return &Checker{
-		opts:         opts,
-		dependencies: make(map[string]*dependency),
-		checksDone:   make(chan struct{}),
+		opts:              opts,
+		dependencies:      make(map[string]*dependency),
+		checksDone:        make(chan struct{}),
+		readyChanged:      make(chan struct{}, 1),
+		notificationsDone: make(chan struct{}),
 	}, nil
 }
 
@@ -88,18 +95,28 @@ func (c *Checker) Run(ctx context.Context) error {
 	c.cancel = cancel
 	c.state = stateRunning
 
+	if ctx.Err() == nil {
+		c.updateReadinessLocked()
+	}
+
 	c.mu.Unlock()
+
+	defer close(c.notificationsDone)
 
 	go c.runChecks(ctx)
 
-	select {
-	case <-c.checksDone:
-	case <-ctx.Done():
+	for {
+		select {
+		case <-c.readyChanged:
+			c.notifyReadinessChanges()
+
+		case <-ctx.Done():
+			c.stop()
+			c.notifyReadinessChanges()
+
+			return nil
+		}
 	}
-
-	c.stop()
-
-	return nil
 }
 
 func (c *Checker) Shutdown(ctx context.Context) error {
@@ -124,17 +141,7 @@ func (c *Checker) Ready() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	if c.state != stateRunning {
-		return false
-	}
-
-	for _, dep := range c.dependencies {
-		if !dep.status.Ready {
-			return false
-		}
-	}
-
-	return true
+	return c.ready
 }
 
 func (c *Checker) Status(name string) (DependencyStatus, bool) {
@@ -159,6 +166,7 @@ func (c *Checker) MarkUnavailable(name string, err error) error {
 	}
 
 	dep.markUnavailable(err)
+	c.updateReadinessLocked()
 
 	return nil
 }
@@ -166,6 +174,7 @@ func (c *Checker) MarkUnavailable(name string, err error) error {
 func (c *Checker) runChecks(ctx context.Context) {
 	defer func() {
 		c.stop()
+		<-c.notificationsDone
 		close(c.checksDone)
 	}()
 
@@ -209,11 +218,60 @@ func (c *Checker) check(ctx context.Context) {
 				}
 
 				dep.recordResult(err)
+				c.updateReadinessLocked()
 			},
 		)
 	}
 
 	wg.Wait()
+}
+
+func (c *Checker) readyLocked() bool {
+	if c.state != stateRunning {
+		return false
+	}
+
+	for _, dep := range c.dependencies {
+		if !dep.status.Ready {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (c *Checker) updateReadinessLocked() {
+	ready := c.readyLocked()
+
+	if c.ready == ready {
+		return
+	}
+
+	c.ready = ready
+
+	if c.opts.OnReadyChange == nil {
+		return
+	}
+
+	c.pendingChanges = append(c.pendingChanges, ready)
+
+	select {
+	case c.readyChanged <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Checker) notifyReadinessChanges() {
+	c.mu.Lock()
+
+	changes := c.pendingChanges
+	c.pendingChanges = nil
+
+	c.mu.Unlock()
+
+	for _, ready := range changes {
+		c.opts.OnReadyChange(ready)
+	}
 }
 
 func (c *Checker) stop() {
@@ -226,6 +284,8 @@ func (c *Checker) stop() {
 
 	previous := c.state
 	c.state = stateStopped
+
+	c.updateReadinessLocked()
 
 	if c.cancel != nil {
 		c.cancel()

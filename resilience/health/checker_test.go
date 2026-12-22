@@ -362,6 +362,105 @@ func TestChecker_ReadinessTransitions(t *testing.T) {
 	)
 }
 
+func TestChecker_ReadinessNotifications(t *testing.T) {
+	t.Run(
+		"readiness changes", func(t *testing.T) {
+			synctest.Test(
+				t, func(t *testing.T) {
+					var changes []bool
+
+					checker, err := health.New(
+						health.Options{
+							Period:  testPeriod,
+							Timeout: time.Second,
+							OnReadyChange: func(ready bool) {
+								changes = append(changes, ready)
+							},
+						},
+					)
+					require.NoError(t, err)
+
+					require.NoError(
+						t, checker.Register(
+							"dep", health.DependencyOptions{},
+							func(context.Context) error {
+								return nil
+							},
+						),
+					)
+
+					startChecker(t, checker)
+
+					synctest.Sleep(testPeriod)
+
+					require.NoError(t, checker.MarkUnavailable("dep", errors.New("unavailable")))
+
+					synctest.Sleep(testPeriod)
+
+					require.NoError(t, checker.Shutdown(t.Context()))
+					require.Equal(t, []bool{true, false, true, false}, changes)
+				},
+			)
+		},
+	)
+
+	t.Run(
+		"pending notifications", func(t *testing.T) {
+			synctest.Test(
+				t, func(t *testing.T) {
+					var changes []bool
+
+					release := make(chan struct{})
+
+					checker, err := health.New(
+						health.Options{
+							Period:  testPeriod,
+							Timeout: time.Second,
+							OnReadyChange: func(ready bool) {
+								<-release
+
+								changes = append(changes, ready)
+							},
+						},
+					)
+					require.NoError(t, err)
+
+					require.NoError(
+						t, checker.Register(
+							"dep", health.DependencyOptions{},
+							func(context.Context) error {
+								return nil
+							},
+						),
+					)
+
+					startChecker(t, checker)
+
+					require.NoError(t, checker.MarkUnavailable("dep", errors.New("unavailable")))
+					synctest.Sleep(testPeriod)
+
+					require.True(t, checker.Ready())
+					require.Empty(t, changes)
+
+					done := make(chan error, 1)
+
+					go func() {
+						done <- checker.Shutdown(t.Context())
+					}()
+
+					synctest.Wait()
+					require.Empty(t, done)
+
+					close(release)
+
+					require.NoError(t, <-done)
+					require.Equal(t, []bool{true, false, true, false}, changes)
+				},
+			)
+		},
+	)
+}
+
 func TestChecker_Status(t *testing.T) {
 	t.Run(
 		"unknown dependency", func(t *testing.T) {
