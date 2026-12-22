@@ -23,6 +23,7 @@ func (s *Server) Register(registrar grpc.ServiceRegistrar) {
 	healthpb.RegisterHealthServer(registrar, s.server)
 }
 
+//revive:disable-next-line:flag-parameter // Readiness is a state, not a control flag.
 func (s *Server) SetReady(ready bool) {
 	status := healthpb.HealthCheckResponse_NOT_SERVING
 
