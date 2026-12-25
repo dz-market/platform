@@ -8,10 +8,13 @@ var (
 	ErrDecodeConfig = errors.New("decode config")
 	ErrValidation   = errors.New("validate config")
 
-	ErrMissingReference = errors.New("missing reference")
-	ErrResolverFailed   = errors.New("resolver failed")
-	ErrInvalidReference = errors.New("invalid reference")
-	ErrInvalidValue     = errors.New("invalid configuration value")
+	ErrInvalidReference       = errors.New("invalid reference")
+	ErrMissingReference       = errors.New("missing reference")
+	ErrUninitializedReference = errors.New("uninitialized reference")
 
-	ErrNotFound = errors.New("not found")
+	ErrInvalidValue   = errors.New("invalid configuration value")
+	ErrResolverFailed = errors.New("resolver failed")
+	ErrNotFound       = errors.New("not found")
+
+	errRefreshInterrupted = errors.New("reference refresh interrupted")
 )

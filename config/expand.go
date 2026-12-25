@@ -33,18 +33,22 @@ func (e *expander) node(ctx context.Context, node any) any {
 		return e.string(ctx, v)
 
 	case map[string]any:
+		expanded := make(map[string]any, len(v))
+
 		for key, child := range v {
-			v[key] = e.node(ctx, child)
+			expanded[key] = e.node(ctx, child)
 		}
 
-		return v
+		return expanded
 
 	case []any:
-		for i, child := range v {
-			v[i] = e.node(ctx, child)
+		expanded := make([]any, 0, len(v))
+
+		for _, child := range v {
+			expanded = append(expanded, e.node(ctx, child))
 		}
 
-		return v
+		return expanded
 
 	default:
 		return node
