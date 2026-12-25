@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"testing"
@@ -296,4 +297,33 @@ func TestLoadDeferredReferences(t *testing.T) {
 
 	_, ok = cfg.Nested.Item.Get()
 	require.False(t, ok)
+}
+
+func TestLoadWithResolverRetry(t *testing.T) {
+	t.Parallel()
+
+	var calls int
+
+	resolver := ResolverFunc(
+		func(context.Context, string) (any, error) {
+			calls++
+
+			if calls == 1 {
+				return nil, errors.New("temporary failure")
+			}
+
+			return "value", nil
+		},
+	)
+
+	got, err := Load[testConfig](
+		t.Context(),
+		testdataFile("custom.yml"),
+		withEnv(noLookup),
+		WithResolver("custom", resolver, WithRetry(retryOnce)),
+	)
+
+	require.NoError(t, err)
+	require.Equal(t, 2, calls)
+	require.Equal(t, "value", got.Nested.String)
 }
