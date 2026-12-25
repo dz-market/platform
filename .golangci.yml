@@ -34,6 +34,9 @@ linters:
         exhaustive:
             default-signifies-exhaustive: true
 
+            # Reflection typically handles only  a subset of kinds.
+            ignore-enum-types: '^reflect\.Kind$'
+
         forbidigo:
             analyze-types: true
             forbid:
