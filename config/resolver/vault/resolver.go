@@ -44,7 +44,7 @@ func (r Resolver) Resolve(ctx context.Context, ref string) (any, error) {
 	return lookup(data, fields)
 }
 
-func (r *Resolver) ValidateReference(ref string) error {
+func (r Resolver) ValidateReference(ref string) error {
 	_, _, err := parseReference(ref)
 
 	return err
