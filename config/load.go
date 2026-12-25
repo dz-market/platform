@@ -23,6 +23,7 @@ type loader struct {
 	configPath string
 	envPath    string
 	resolvers  map[string]Resolver
+	onResolve  ResolutionCallback
 	err        error
 }
 
@@ -47,6 +48,12 @@ func WithResolver(scheme string, r Resolver) Option {
 		}
 
 		l.resolvers[scheme] = r
+	}
+}
+
+func WithResolutionCallback(fn ResolutionCallback) Option {
+	return func(l *loader) {
+		l.onResolve = fn
 	}
 }
 
@@ -99,7 +106,7 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 
 	e := newExpander(l.resolvers)
 
-	prepared, err := e.prepare(tree, reflect.TypeFor[T]())
+	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", l.onResolve)
 	if err != nil {
 		return cfg, err
 	}

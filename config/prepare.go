@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func (e *expander) prepare(node any, target reflect.Type) (any, error) {
+func (e *expander) prepare(node any, target reflect.Type, path string, onResolve ResolutionCallback) (any, error) {
 	if node == nil {
 		return nil, nil
 	}
@@ -22,7 +22,7 @@ func (e *expander) prepare(node any, target reflect.Type) (any, error) {
 			return nil, err
 		}
 
-		ref.init(node, e.resolvers)
+		ref.init(node, e.resolvers, path, onResolve)
 
 		return value.Elem().Interface(), nil
 	}
@@ -35,7 +35,13 @@ func (e *expander) prepare(node any, target reflect.Type) (any, error) {
 				continue
 			}
 
-			prepared, err := e.prepare(child, childType)
+			childPath := key
+
+			if path != "" {
+				childPath = path + "." + key
+			}
+
+			prepared, err := e.prepare(child, childType, childPath, onResolve)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", key, err)
 			}
@@ -49,7 +55,9 @@ func (e *expander) prepare(node any, target reflect.Type) (any, error) {
 		}
 
 		for i, child := range v {
-			prepared, err := e.prepare(child, target.Elem())
+			childPath := fmt.Sprintf("%s[%d]", path, i)
+
+			prepared, err := e.prepare(child, target.Elem(), childPath, onResolve)
 			if err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}

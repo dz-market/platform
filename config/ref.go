@@ -9,7 +9,7 @@ import (
 )
 
 type deferredReference interface {
-	init(raw any, resolvers map[string]Resolver)
+	init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback)
 	initialized() bool
 
 	Ready() bool
@@ -27,9 +27,13 @@ type Status struct {
 	LastError    error
 }
 
+type ResolutionCallback func(ctx context.Context, path string, status Status)
+
 type refState[T any] struct {
 	raw       any
 	resolvers map[string]Resolver
+	path      string
+	onResolve ResolutionCallback
 
 	current atomic.Pointer[T]
 
@@ -93,18 +97,11 @@ func (r *Ref[T]) Refresh(ctx context.Context) error {
 	var value *T
 
 	defer func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
+		status := s.complete(call, value)
 
-		if call.err == nil {
-			s.current.Store(value)
-			s.lastLoadedAt = time.Now()
+		if s.onResolve != nil {
+			s.onResolve(ctx, s.path, status)
 		}
-
-		s.lastError = call.err
-		s.inflight = nil
-
-		close(call.done)
 	}()
 
 	value, call.err = s.load(ctx)
@@ -122,18 +119,15 @@ func (r *Ref[T]) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return Status{
-		Ready:        s.current.Load() != nil,
-		Refreshing:   s.inflight != nil,
-		LastLoadedAt: s.lastLoadedAt,
-		LastError:    s.lastError,
-	}
+	return s.statusLocked()
 }
 
-func (r *Ref[T]) init(raw any, resolvers map[string]Resolver) {
+func (r *Ref[T]) init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback) {
 	r.state = &refState[T]{
 		raw:       raw,
 		resolvers: resolvers,
+		path:      path,
+		onResolve: onResolve,
 	}
 }
 
@@ -168,6 +162,32 @@ func (s *refState[T]) load(ctx context.Context) (*T, error) {
 	}
 
 	return &value, nil
+}
+
+func (s *refState[T]) complete(call *refreshCall, value *T) Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if call.err == nil {
+		s.current.Store(value)
+		s.lastLoadedAt = time.Now()
+	}
+
+	s.lastError = call.err
+	s.inflight = nil
+
+	close(call.done)
+
+	return s.statusLocked()
+}
+
+func (s *refState[T]) statusLocked() Status {
+	return Status{
+		Ready:        s.current.Load() != nil,
+		Refreshing:   s.inflight != nil,
+		LastLoadedAt: s.lastLoadedAt,
+		LastError:    s.lastError,
+	}
 }
 
 func (c *refreshCall) wait(ctx context.Context) error {
