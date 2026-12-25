@@ -6,10 +6,6 @@ import (
 	"strings"
 )
 
-type deferredReference interface {
-	init(raw any, resolvers map[string]Resolver)
-}
-
 func (e *expander) prepare(node any, target reflect.Type) (any, error) {
 	if node == nil {
 		return nil, nil
@@ -72,24 +68,30 @@ func fieldType(target reflect.Type, key string) reflect.Type {
 
 	case reflect.Struct:
 		for field := range target.Fields() {
-			if !field.IsExported() {
-				continue
-			}
+			name := fieldName(field)
 
-			name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
-			if name == "-" {
-				continue
-			}
-
-			if name == "" {
-				name = field.Name
-			}
-
-			if strings.EqualFold(name, key) {
+			if name != "" && strings.EqualFold(name, key) {
 				return field.Type
 			}
 		}
 	}
 
 	return nil
+}
+
+func fieldName(field reflect.StructField) string {
+	if !field.IsExported() {
+		return ""
+	}
+
+	name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+
+	switch name {
+	case "-":
+		return ""
+	case "":
+		return field.Name
+	default:
+		return name
+	}
 }

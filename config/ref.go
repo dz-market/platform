@@ -8,6 +8,14 @@ import (
 	"time"
 )
 
+type deferredReference interface {
+	init(raw any, resolvers map[string]Resolver)
+	initialized() bool
+
+	Ready() bool
+	Refresh(ctx context.Context) error
+}
+
 type Ref[T any] struct {
 	state *refState[T]
 }
@@ -39,7 +47,7 @@ type refreshCall struct {
 func (r *Ref[T]) Get() (T, bool) {
 	var zero T
 
-	if r == nil || r.state == nil {
+	if !r.initialized() {
 		return zero, false
 	}
 
@@ -52,11 +60,11 @@ func (r *Ref[T]) Get() (T, bool) {
 }
 
 func (r *Ref[T]) Ready() bool {
-	return r != nil && r.state != nil && r.state.current.Load() != nil
+	return r.initialized() && r.state.current.Load() != nil
 }
 
 func (r *Ref[T]) Refresh(ctx context.Context) error {
-	if r == nil || r.state == nil {
+	if !r.initialized() {
 		return ErrUninitializedReference
 	}
 
@@ -105,7 +113,7 @@ func (r *Ref[T]) Refresh(ctx context.Context) error {
 }
 
 func (r *Ref[T]) Status() Status {
-	if r == nil || r.state == nil {
+	if !r.initialized() {
 		return Status{}
 	}
 
@@ -127,6 +135,10 @@ func (r *Ref[T]) init(raw any, resolvers map[string]Resolver) {
 		raw:       raw,
 		resolvers: resolvers,
 	}
+}
+
+func (r *Ref[T]) initialized() bool {
+	return r != nil && r.state != nil
 }
 
 func (s *refState[T]) load(ctx context.Context) (*T, error) {
