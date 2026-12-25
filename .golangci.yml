@@ -153,6 +153,10 @@ linters:
                 -   name: empty-block
                     disabled: true
 
+                # A switch may intentionally handle only a subset of values.
+                -   name: enforce-switch-style
+                    arguments: ["allowNoDefault"]
+
                 # Triggers when package has functions like Do() and do() simultaneously.
                 # May not be an issue if the unexported function is only used internally and does not affect the public API.
                 -   name: confusing-naming
