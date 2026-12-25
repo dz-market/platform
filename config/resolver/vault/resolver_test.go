@@ -15,7 +15,7 @@ import (
 	"github.com/dz-market/platform/config/resolver/vault"
 )
 
-func TestResolve(t *testing.T) {
+func TestResolver_Resolve(t *testing.T) {
 	t.Parallel()
 
 	const response = `{
@@ -156,7 +156,7 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func TestResolveReadError(t *testing.T) {
+func TestResolver_ResolveReadError(t *testing.T) {
 	t.Parallel()
 
 	resolver := newTestResolver(t, http.StatusForbidden, `{}`)
@@ -168,6 +168,53 @@ func TestResolveReadError(t *testing.T) {
 	var responseErr *api.ResponseError
 	require.ErrorAs(t, err, &responseErr)
 	require.Equal(t, http.StatusForbidden, responseErr.StatusCode)
+}
+
+func TestResolver_ValidateReference(t *testing.T) {
+	t.Parallel()
+
+	resolver := vault.New(nil)
+
+	tests := []struct {
+		name    string
+		ref     string
+		wantErr error
+	}{
+		{
+			name: "valid",
+			ref:  "secret/example#field",
+		},
+		{
+			name: "nested",
+			ref:  "secret/example#nested.string",
+		},
+		{
+			name:    "missing separator",
+			ref:     "secret/example",
+			wantErr: config.ErrInvalidReference,
+		},
+		{
+			name:    "missing path",
+			ref:     "#field",
+			wantErr: config.ErrInvalidReference,
+		},
+		{
+			name:    "missing field",
+			ref:     "secret/example#",
+			wantErr: config.ErrInvalidReference,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				err := resolver.ValidateReference(tt.ref)
+				require.ErrorIs(t, err, tt.wantErr)
+			},
+		)
+	}
 }
 
 func newTestResolver(t *testing.T, status int, body string) *vault.Resolver {
