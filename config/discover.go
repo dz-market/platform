@@ -47,9 +47,7 @@ func (r *References) discover(v reflect.Value) {
 
 func asReference(v reflect.Value) (deferredReference, bool) {
 	if v.CanAddr() {
-		ref, ok := v.Addr().Interface().(deferredReference)
-
-		return ref, ok
+		return reflect.TypeAssert[deferredReference](v.Addr())
 	}
 
 	if !reflect.PointerTo(v.Type()).Implements(reflect.TypeFor[deferredReference]()) {
@@ -59,7 +57,5 @@ func asReference(v reflect.Value) (deferredReference, bool) {
 	ptr := reflect.New(v.Type())
 	ptr.Elem().Set(v)
 
-	ref, ok := ptr.Interface().(deferredReference)
-
-	return ref, ok
+	return reflect.TypeAssert[deferredReference](ptr)
 }

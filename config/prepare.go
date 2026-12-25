@@ -8,7 +8,7 @@ import (
 
 func (e *expander) prepare(node any, target reflect.Type, path string, onResolve ResolutionCallback) (any, error) {
 	if node == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // YAML null is a valid value.
 	}
 
 	for target.Kind() == reflect.Pointer {
@@ -17,7 +17,7 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 
 	value := reflect.New(target)
 
-	if ref, ok := value.Interface().(deferredReference); ok {
+	if ref, ok := reflect.TypeAssert[deferredReference](value); ok {
 		if err := e.validateReferences(node); err != nil {
 			return nil, err
 		}

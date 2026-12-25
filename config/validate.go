@@ -9,6 +9,7 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
+//nolint:gochecknoglobals // Initialize the validator only once.
 var getValidator = sync.OnceValues(newValidator)
 
 func newValidator() (*validator.Validate, error) {
