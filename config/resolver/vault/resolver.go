@@ -11,7 +11,10 @@ import (
 	pvault "github.com/dz-market/platform/vault"
 )
 
-var _ config.Resolver = (*Resolver)(nil)
+var (
+	_ config.Resolver           = (*Resolver)(nil)
+	_ config.ReferenceValidator = (*Resolver)(nil)
+)
 
 type Resolver struct {
 	client *pvault.Client
@@ -39,6 +42,12 @@ func (r Resolver) Resolve(ctx context.Context, ref string) (any, error) {
 	}
 
 	return lookup(data, fields)
+}
+
+func (r *Resolver) ValidateReference(ref string) error {
+	_, _, err := parseReference(ref)
+
+	return err
 }
 
 func parseReference(ref string) (string, []string, error) {
