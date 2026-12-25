@@ -1,0 +1,6 @@
+value: ${env:VALUE}
+
+nested:
+    item:
+        text: ${env:TEXT}
+        number: ${env:NUMBER}

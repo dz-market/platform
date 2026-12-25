@@ -23,6 +23,18 @@ type testNested struct {
 	List   []string   `yaml:"list"`
 }
 
+type testDeferredConfig struct {
+	Value  Ref[string] `yaml:"value"`
+	Nested struct {
+		Item Ref[testItem] `yaml:"item"`
+	} `yaml:"nested"`
+}
+
+type testItem struct {
+	Text   string `yaml:"text"`
+	Number int    `yaml:"number"`
+}
+
 func noLookup(string) (string, bool) {
 	return "", false
 }
@@ -41,6 +53,20 @@ func lookupFrom(vars map[string]string) Env {
 
 func testdataFile(name string) Option {
 	return WithPath(filepath.Join("testdata", name))
+}
+
+func loadDeferredConfig(t *testing.T, env Env, opts ...Option) testDeferredConfig {
+	t.Helper()
+
+	options := []Option{
+		testdataFile("deferred.yml"),
+		withEnv(env),
+	}
+
+	cfg, err := Load[testDeferredConfig](t.Context(), append(options, opts...)...)
+	require.NoError(t, err)
+
+	return cfg
 }
 
 func TestLoadAppliesDefaults(t *testing.T) {
@@ -245,4 +271,29 @@ func TestLoadPassesContext(t *testing.T) {
 
 	_, err := load[testConfig](ctx, testdataFile("custom.yml"), WithResolver("custom", resolver))
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestLoadDeferredReferences(t *testing.T) {
+	t.Parallel()
+
+	var lookups []string
+
+	cfg := loadDeferredConfig(
+		t, func(name string) (string, bool) {
+			lookups = append(lookups, name)
+
+			return "value", true
+		},
+	)
+
+	require.Empty(t, lookups)
+
+	require.False(t, cfg.Value.Ready())
+	require.False(t, cfg.Nested.Item.Ready())
+
+	_, ok := cfg.Value.Get()
+	require.False(t, ok)
+
+	_, ok = cfg.Nested.Item.Get()
+	require.False(t, ok)
 }
