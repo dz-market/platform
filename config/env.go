@@ -12,7 +12,10 @@ import (
 
 const schemeEnv = "env"
 
-var _ Resolver = Env(nil)
+var (
+	_ Resolver           = Env(nil)
+	_ ReferenceValidator = Env(nil)
+)
 
 type Env func(name string) (string, bool)
 
@@ -43,8 +46,8 @@ func (env Env) Required(name string) (string, error) {
 }
 
 func (env Env) Resolve(_ context.Context, name string) (any, error) {
-	if name == "" {
-		return nil, fmt.Errorf("%w: empty variable name", ErrInvalidReference)
+	if err := env.ValidateReference(name); err != nil {
+		return nil, err
 	}
 
 	if value, ok := env(name); ok {
@@ -52,4 +55,12 @@ func (env Env) Resolve(_ context.Context, name string) (any, error) {
 	}
 
 	return nil, ErrNotFound
+}
+
+func (env Env) ValidateReference(name string) error {
+	if name == "" {
+		return fmt.Errorf("%w: empty variable name", ErrInvalidReference)
+	}
+
+	return nil
 }

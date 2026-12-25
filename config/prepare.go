@@ -1,0 +1,95 @@
+package config
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+)
+
+type deferredReference interface {
+	init(raw any, resolvers map[string]Resolver)
+}
+
+func (e *expander) prepare(node any, target reflect.Type) (any, error) {
+	if node == nil {
+		return nil, nil
+	}
+
+	for target.Kind() == reflect.Pointer {
+		target = target.Elem()
+	}
+
+	value := reflect.New(target)
+
+	if ref, ok := value.Interface().(deferredReference); ok {
+		if err := e.validateReferences(node); err != nil {
+			return nil, err
+		}
+
+		ref.init(node, e.resolvers)
+
+		return value.Elem().Interface(), nil
+	}
+
+	switch v := node.(type) {
+	case map[string]any:
+		for key, child := range v {
+			childType := fieldType(target, key)
+			if childType == nil {
+				continue
+			}
+
+			prepared, err := e.prepare(child, childType)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", key, err)
+			}
+
+			v[key] = prepared
+		}
+
+	case []any:
+		if target.Kind() != reflect.Slice && target.Kind() != reflect.Array {
+			return node, nil
+		}
+
+		for i, child := range v {
+			prepared, err := e.prepare(child, target.Elem())
+			if err != nil {
+				return nil, fmt.Errorf("[%d]: %w", i, err)
+			}
+
+			v[i] = prepared
+		}
+	}
+
+	return node, nil
+}
+
+func fieldType(target reflect.Type, key string) reflect.Type {
+	switch target.Kind() {
+	case reflect.Map:
+		return target.Elem()
+
+	case reflect.Struct:
+		for field := range target.Fields() {
+			if !field.IsExported() {
+				continue
+			}
+
+			name, _, _ := strings.Cut(field.Tag.Get("yaml"), ",")
+			if name == "-" {
+				continue
+			}
+
+			if name == "" {
+				name = field.Name
+			}
+
+			if strings.EqualFold(name, key) {
+				return field.Type
+			}
+		}
+	}
+
+	return nil
+}

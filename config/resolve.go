@@ -16,9 +16,9 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 
 	res, ok := e.cache[key]
 	if !ok {
-		resolver, ok := e.resolvers[ref.scheme]
-		if !ok {
-			return nil, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
+		resolver, err := e.resolver(ref)
+		if err != nil {
+			return nil, err
 		}
 
 		res.value, res.err = resolver.Resolve(ctx, ref.target)
@@ -42,4 +42,73 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 	default:
 		return nil, fmt.Errorf("%w: %s: %w", ErrResolverFailed, ref.raw, res.err)
 	}
+}
+
+func (e *expander) resolver(ref reference) (Resolver, error) {
+	resolver, ok := e.resolvers[ref.scheme]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
+	}
+
+	return resolver, nil
+}
+
+func (e *expander) validateReference(ref reference) error {
+	resolver, err := e.resolver(ref)
+	if err != nil {
+		return err
+	}
+
+	validator, ok := resolver.(ReferenceValidator)
+	if !ok {
+		return nil
+	}
+
+	if err := validator.ValidateReference(ref.target); err != nil {
+		return fmt.Errorf("%s: %w", ref.raw, err)
+	}
+
+	return nil
+}
+
+func (e *expander) validateReferences(node any) error {
+	switch v := node.(type) {
+	case string:
+		return e.validateString(v)
+
+	case map[string]any:
+		for key, child := range v {
+			if err := e.validateReferences(child); err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+		}
+
+	case []any:
+		for i, child := range v {
+			if err := e.validateReferences(child); err != nil {
+				return fmt.Errorf("[%d]: %w", i, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (e *expander) validateString(text string) error {
+	for _, match := range refPattern.FindAllString(text, -1) {
+		if match == "$$" {
+			continue
+		}
+
+		ref, err := parseReference(match)
+		if err != nil {
+			return err
+		}
+
+		if err := e.validateReference(ref); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
