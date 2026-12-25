@@ -34,6 +34,9 @@ linters:
         exhaustive:
             default-signifies-exhaustive: true
 
+            # Reflection typically handles only  a subset of kinds.
+            ignore-enum-types: '^reflect\.Kind$'
+
         forbidigo:
             analyze-types: true
             forbid:
@@ -152,6 +155,10 @@ linters:
                 # A comment can be left intentionally for explicitness and is not a problem.
                 -   name: empty-block
                     disabled: true
+
+                # A switch may intentionally handle only a subset of values.
+                -   name: enforce-switch-style
+                    arguments: ["allowNoDefault"]
 
                 # Triggers when package has functions like Do() and do() simultaneously.
                 # May not be an issue if the unexported function is only used internally and does not affect the public API.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"regexp"
 
 	"github.com/goccy/go-yaml"
@@ -22,6 +23,7 @@ type loader struct {
 	configPath string
 	envPath    string
 	resolvers  map[string]Resolver
+	onResolve  ResolutionCallback
 	err        error
 }
 
@@ -46,6 +48,12 @@ func WithResolver(scheme string, r Resolver) Option {
 		}
 
 		l.resolvers[scheme] = r
+	}
+}
+
+func WithResolutionCallback(fn ResolutionCallback) Option {
+	return func(l *loader) {
+		l.onResolve = fn
 	}
 }
 
@@ -97,11 +105,17 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	}
 
 	e := newExpander(l.resolvers)
-	e.node(ctx, tree)
+
+	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", l.onResolve)
+	if err != nil {
+		return cfg, err
+	}
+
+	expanded := e.node(ctx, prepared)
 
 	if err := e.err(); err != nil {
 		return cfg, err
 	}
 
-	return decode[T](tree)
+	return decode[T](expanded)
 }

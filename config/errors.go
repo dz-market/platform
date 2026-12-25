@@ -3,15 +3,20 @@ package config
 import "errors"
 
 var (
-	ErrReadFile     = errors.New("read config file")
-	ErrParseYAML    = errors.New("parse config yaml")
-	ErrDecodeConfig = errors.New("decode config")
-	ErrValidation   = errors.New("validate config")
+	ErrReadFile      = errors.New("read config file")
+	ErrParseYAML     = errors.New("parse config yaml")
+	ErrDecodeConfig  = errors.New("decode config")
+	ErrValidation    = errors.New("validate config")
+	ErrInvalidConfig = errors.New("invalid configuration")
 
-	ErrMissingReference = errors.New("missing reference")
-	ErrResolverFailed   = errors.New("resolver failed")
-	ErrInvalidReference = errors.New("invalid reference")
-	ErrInvalidValue     = errors.New("invalid configuration value")
+	ErrInvalidReference       = errors.New("invalid reference")
+	ErrMissingReference       = errors.New("missing reference")
+	ErrUninitializedReference = errors.New("uninitialized reference")
+	ErrReferencesNotReady     = errors.New("configuration references are not ready")
 
-	ErrNotFound = errors.New("not found")
+	ErrInvalidValue   = errors.New("invalid configuration value")
+	ErrResolverFailed = errors.New("resolver failed")
+	ErrNotFound       = errors.New("not found")
+
+	errRefreshInterrupted = errors.New("reference refresh interrupted")
 )

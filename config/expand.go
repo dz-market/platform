@@ -13,11 +13,6 @@ import (
 
 var refPattern = regexp.MustCompile(`\$\$|\$\{[^{}]*\}`)
 
-type result struct {
-	value any
-	err   error
-}
-
 type expander struct {
 	resolvers map[string]Resolver
 	cache     map[string]result
@@ -38,18 +33,22 @@ func (e *expander) node(ctx context.Context, node any) any {
 		return e.string(ctx, v)
 
 	case map[string]any:
+		expanded := make(map[string]any, len(v))
+
 		for key, child := range v {
-			v[key] = e.node(ctx, child)
+			expanded[key] = e.node(ctx, child)
 		}
 
-		return v
+		return expanded
 
 	case []any:
-		for i, child := range v {
-			v[i] = e.node(ctx, child)
+		expanded := make([]any, 0, len(v))
+
+		for _, child := range v {
+			expanded = append(expanded, e.node(ctx, child))
 		}
 
-		return v
+		return expanded
 
 	default:
 		return node
@@ -86,53 +85,21 @@ func (e *expander) string(ctx context.Context, text string) any {
 }
 
 func (e *expander) ref(ctx context.Context, match string) any {
-	inner := match[2 : len(match)-1]
-
-	scheme, rest, ok := strings.Cut(inner, ":")
-	if !ok || scheme == "" {
-		e.errs[match] = fmt.Errorf("%w: %s: missing scheme", ErrInvalidReference, match)
+	ref, err := parseReference(match)
+	if err != nil {
+		e.errs[match] = err
 
 		return ""
 	}
 
-	resolver, ok := e.resolvers[scheme]
-	if !ok {
-		e.errs[match] = fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, match, scheme)
+	value, err := e.resolve(ctx, ref)
+	if err != nil {
+		e.errs[match] = err
 
 		return ""
 	}
 
-	ref, fallback, hasFallback := strings.Cut(rest, ":-")
-	key := scheme + ":" + ref
-
-	res, ok := e.cache[key]
-	if !ok {
-		value, err := resolver.Resolve(ctx, ref)
-		res = result{
-			value: value,
-			err:   err,
-		}
-		e.cache[key] = res
-	}
-
-	switch {
-	case res.err == nil:
-		return res.value
-
-	case errors.Is(res.err, ErrNotFound) && hasFallback:
-		return fallback
-
-	case errors.Is(res.err, ErrNotFound):
-		e.errs[match] = fmt.Errorf("%w: %s", ErrMissingReference, match)
-
-	case errors.Is(res.err, ErrInvalidReference), errors.Is(res.err, ErrInvalidValue):
-		e.errs[match] = fmt.Errorf("%s: %w", match, res.err)
-
-	default:
-		e.errs[match] = fmt.Errorf("%w: %s: %w", ErrResolverFailed, match, res.err)
-	}
-
-	return ""
+	return value
 }
 
 func (e *expander) err() error {
