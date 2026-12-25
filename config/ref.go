@@ -5,10 +5,18 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type Ref[T any] struct {
 	state *refState[T]
+}
+
+type Status struct {
+	Ready        bool
+	Refreshing   bool
+	LastLoadedAt time.Time
+	LastError    error
 }
 
 type refState[T any] struct {
@@ -17,8 +25,10 @@ type refState[T any] struct {
 
 	current atomic.Pointer[T]
 
-	mu       sync.Mutex
-	inflight *refreshCall
+	mu           sync.Mutex
+	inflight     *refreshCall
+	lastLoadedAt time.Time
+	lastError    error
 }
 
 type refreshCall struct {
@@ -72,18 +82,44 @@ func (r *Ref[T]) Refresh(ctx context.Context) error {
 	s.inflight = call
 	s.mu.Unlock()
 
+	var value *T
+
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
+		if call.err == nil {
+			s.current.Store(value)
+			s.lastLoadedAt = time.Now()
+		}
+
+		s.lastError = call.err
 		s.inflight = nil
 
 		close(call.done)
 	}()
 
-	call.err = s.refresh(ctx)
+	value, call.err = s.load(ctx)
 
 	return call.err
+}
+
+func (r *Ref[T]) Status() Status {
+	if r == nil || r.state == nil {
+		return Status{}
+	}
+
+	s := r.state
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return Status{
+		Ready:        s.current.Load() != nil,
+		Refreshing:   s.inflight != nil,
+		LastLoadedAt: s.lastLoadedAt,
+		LastError:    s.lastError,
+	}
 }
 
 func (r *Ref[T]) init(raw any, resolvers map[string]Resolver) {
@@ -93,35 +129,33 @@ func (r *Ref[T]) init(raw any, resolvers map[string]Resolver) {
 	}
 }
 
-func (s *refState[T]) refresh(ctx context.Context) error {
+func (s *refState[T]) load(ctx context.Context) (*T, error) {
 	e := newExpander(s.resolvers)
 
 	expanded := e.node(ctx, s.raw)
 
 	if err := e.err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
 	value, err := decode[T](expanded)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := validateResolved(value); err != nil {
-		return fmt.Errorf("%w: %w", ErrValidation, err)
+		return nil, fmt.Errorf("%w: %w", ErrValidation, err)
 	}
 
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 
-	s.current.Store(&value)
-
-	return nil
+	return &value, nil
 }
 
 func (c *refreshCall) wait(ctx context.Context) error {
