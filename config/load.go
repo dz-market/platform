@@ -39,7 +39,20 @@ func WithEnvPath(envPath string) Option {
 	}
 }
 
-func WithResolver(scheme string, r Resolver) Option {
+func WithResolver(scheme string, r Resolver, opts ...ResolverOption) Option {
+	var options resolverOptions
+
+	for _, opt := range opts {
+		opt(&options)
+	}
+
+	if options.retry != nil {
+		r = retryResolver{
+			resolver: r,
+			retry:    options.retry,
+		}
+	}
+
 	return func(l *loader) {
 		if !schemePattern.MatchString(scheme) {
 			l.err = fmt.Errorf("resolver scheme %q: must match %s", scheme, schemePattern)
