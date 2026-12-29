@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/docker/go-units v0.5.0
 	github.com/go-playground/validator/v10 v10.30.6
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/goccy/go-yaml v1.19.2
 	github.com/joho/godotenv v1.5.1
 	github.com/stretchr/testify v1.12.1
