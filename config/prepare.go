@@ -18,11 +18,13 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 	value := reflect.New(target)
 
 	if ref, ok := reflect.TypeAssert[deferredReference](value); ok {
-		if err := e.validateReferences(node); err != nil {
+		var policy refreshPolicy
+
+		if err := e.inspectReferences(node, &policy); err != nil {
 			return nil, err
 		}
 
-		ref.init(node, e.resolvers, path, onResolve)
+		ref.init(node, e.resolvers, path, policy, onResolve)
 
 		return value.Elem().Interface(), nil
 	}

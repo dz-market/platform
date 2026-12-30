@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -175,4 +176,83 @@ func TestRef_Refresh(t *testing.T) {
 			)
 		},
 	)
+}
+
+func TestRefreshPolicy_Merge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		opts []resolverOptions
+		want refreshPolicy
+	}{
+		{
+			name: "empty options",
+			opts: []resolverOptions{{}},
+		},
+		{
+			name: "single resolver",
+			opts: []resolverOptions{
+				{
+					refreshInterval:    30 * time.Second,
+					minRefreshInterval: time.Second,
+				},
+			},
+			want: refreshPolicy{
+				interval:          30 * time.Second,
+				minManualInterval: time.Second,
+			},
+		},
+		{
+			name: "multiple resolvers",
+			opts: []resolverOptions{
+				{
+					refreshInterval:    30 * time.Second,
+					minRefreshInterval: time.Second,
+				},
+				{
+					refreshInterval:    20 * time.Second,
+					minRefreshInterval: 5 * time.Second,
+				},
+				{
+					refreshInterval:    40 * time.Second,
+					minRefreshInterval: 2 * time.Second,
+				},
+			},
+			want: refreshPolicy{
+				interval:          20 * time.Second,
+				minManualInterval: 5 * time.Second,
+			},
+		},
+		{
+			name: "ignore zero interval",
+			opts: []resolverOptions{
+				{
+					refreshInterval:    30 * time.Second,
+					minRefreshInterval: time.Second,
+				},
+				{},
+			},
+			want: refreshPolicy{
+				interval:          30 * time.Second,
+				minManualInterval: time.Second,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var policy refreshPolicy
+
+				for _, opts := range tt.opts {
+					policy.merge(opts)
+				}
+
+				require.Equal(t, tt.want, policy)
+			},
+		)
+	}
 }

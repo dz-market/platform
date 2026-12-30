@@ -9,7 +9,7 @@ import (
 )
 
 type deferredReference interface {
-	init(raw any, resolvers map[string]registeredResolver, path string, onResolve ResolutionCallback)
+	init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback)
 	initialized() bool
 
 	Ready() bool
@@ -33,6 +33,7 @@ type refState[T any] struct {
 	raw       any
 	resolvers map[string]registeredResolver
 	path      string
+	policy    refreshPolicy
 	onResolve ResolutionCallback
 
 	current atomic.Pointer[T]
@@ -41,6 +42,11 @@ type refState[T any] struct {
 	inflight     *refreshCall
 	lastLoadedAt time.Time
 	lastError    error
+}
+
+type refreshPolicy struct {
+	interval          time.Duration
+	minManualInterval time.Duration
 }
 
 type refreshCall struct {
@@ -122,11 +128,12 @@ func (r *Ref[T]) Status() Status {
 	return s.statusLocked()
 }
 
-func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path string, onResolve ResolutionCallback) {
+func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback) {
 	r.state = &refState[T]{
 		raw:       raw,
 		resolvers: resolvers,
 		path:      path,
+		policy:    policy,
 		onResolve: onResolve,
 	}
 }
@@ -198,4 +205,12 @@ func (c *refreshCall) wait(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func (p *refreshPolicy) merge(opts resolverOptions) {
+	if opts.refreshInterval > 0 && (p.interval == 0 || opts.refreshInterval < p.interval) {
+		p.interval = opts.refreshInterval
+	}
+
+	p.minManualInterval = max(p.minManualInterval, opts.minRefreshInterval)
 }
