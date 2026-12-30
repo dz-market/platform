@@ -40,7 +40,7 @@ func newManager(opts Options) (*Manager, error) {
 	}, nil
 }
 
-func (o *Options) validate() error {
+func (o Options) validate() error {
 	if o.StartupTimeout < 0 {
 		return errors.New("startup timeout must not be negative")
 	}
