@@ -14,12 +14,12 @@ import (
 var refPattern = regexp.MustCompile(`\$\$|\$\{[^{}]*\}`)
 
 type expander struct {
-	resolvers map[string]Resolver
+	resolvers map[string]registeredResolver
 	cache     map[string]result
 	errs      map[string]error
 }
 
-func newExpander(resolvers map[string]Resolver) *expander {
+func newExpander(resolvers map[string]registeredResolver) *expander {
 	return &expander{
 		resolvers: resolvers,
 		cache:     make(map[string]result),

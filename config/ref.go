@@ -9,7 +9,7 @@ import (
 )
 
 type deferredReference interface {
-	init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback)
+	init(raw any, resolvers map[string]registeredResolver, path string, onResolve ResolutionCallback)
 	initialized() bool
 
 	Ready() bool
@@ -31,7 +31,7 @@ type ResolutionCallback func(ctx context.Context, path string, status Status)
 
 type refState[T any] struct {
 	raw       any
-	resolvers map[string]Resolver
+	resolvers map[string]registeredResolver
 	path      string
 	onResolve ResolutionCallback
 
@@ -122,7 +122,7 @@ func (r *Ref[T]) Status() Status {
 	return s.statusLocked()
 }
 
-func (r *Ref[T]) init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback) {
+func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path string, onResolve ResolutionCallback) {
 	r.state = &refState[T]{
 		raw:       raw,
 		resolvers: resolvers,

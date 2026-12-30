@@ -327,3 +327,80 @@ func TestLoadWithResolverRetry(t *testing.T) {
 	require.Equal(t, 2, calls)
 	require.Equal(t, "value", got.Nested.String)
 }
+
+func TestWithResolver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		scheme    string
+		opts      []ResolverOption
+		want      resolverOptions
+		wantRetry bool
+		wantErr   bool
+	}{
+		{
+			name:   "without options",
+			scheme: "test",
+		},
+		{
+			name:   "with options",
+			scheme: "test",
+			opts: []ResolverOption{
+				WithRetry(retryOnce),
+				WithRefreshInterval(30 * time.Second),
+				WithMinRefreshInterval(time.Second),
+			},
+			want: resolverOptions{
+				refreshInterval:    30 * time.Second,
+				minRefreshInterval: time.Second,
+			},
+			wantRetry: true,
+		},
+		{
+			name:    "invalid scheme",
+			scheme:  "invalid-scheme",
+			wantErr: true,
+		},
+		{
+			name:   "invalid options",
+			scheme: "test",
+			opts: []ResolverOption{
+				WithRefreshInterval(-time.Second),
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				l := loader{
+					resolvers: make(map[string]registeredResolver),
+				}
+
+				opt := WithResolver(tt.scheme, Env(noLookup), tt.opts...)
+				opt(&l)
+
+				if tt.wantErr {
+					require.Error(t, l.err)
+					require.Empty(t, l.resolvers)
+
+					return
+				}
+
+				require.NoError(t, l.err)
+				require.Contains(t, l.resolvers, tt.scheme)
+
+				entry := l.resolvers[tt.scheme]
+				require.Equal(t, tt.want.refreshInterval, entry.opts.refreshInterval)
+				require.Equal(t, tt.want.minRefreshInterval, entry.opts.minRefreshInterval)
+
+				_, retryEnabled := entry.resolver.(retryResolver)
+				require.Equal(t, tt.wantRetry, retryEnabled)
+			},
+		)
+	}
+}

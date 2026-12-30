@@ -16,12 +16,12 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 
 	res, ok := e.cache[key]
 	if !ok {
-		resolver, err := e.resolver(ref)
+		entry, err := e.resolver(ref)
 		if err != nil {
 			return nil, err
 		}
 
-		res.value, res.err = resolver.Resolve(ctx, ref.target)
+		res.value, res.err = entry.resolver.Resolve(ctx, ref.target)
 		e.cache[key] = res
 	}
 
@@ -44,22 +44,22 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 	}
 }
 
-func (e *expander) resolver(ref reference) (Resolver, error) {
-	resolver, ok := e.resolvers[ref.scheme]
+func (e *expander) resolver(ref reference) (registeredResolver, error) {
+	entry, ok := e.resolvers[ref.scheme]
 	if !ok {
-		return nil, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
+		return registeredResolver{}, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
 	}
 
-	return resolver, nil
+	return entry, nil
 }
 
 func (e *expander) validateReference(ref reference) error {
-	resolver, err := e.resolver(ref)
+	entry, err := e.resolver(ref)
 	if err != nil {
 		return err
 	}
 
-	validator, ok := resolver.(ReferenceValidator)
+	validator, ok := entry.resolver.(ReferenceValidator)
 	if !ok {
 		return nil
 	}

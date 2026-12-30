@@ -22,7 +22,7 @@ type Option func(*loader)
 type loader struct {
 	configPath string
 	envPath    string
-	resolvers  map[string]Resolver
+	resolvers  map[string]registeredResolver
 	onResolve  ResolutionCallback
 	err        error
 }
@@ -60,7 +60,16 @@ func WithResolver(scheme string, r Resolver, opts ...ResolverOption) Option {
 			return
 		}
 
-		l.resolvers[scheme] = r
+		if err := options.validate(); err != nil {
+			l.err = fmt.Errorf("resolver %q: %w", scheme, err)
+
+			return
+		}
+
+		l.resolvers[scheme] = registeredResolver{
+			resolver: r,
+			opts:     options,
+		}
 	}
 }
 
@@ -87,7 +96,7 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	l := loader{
 		configPath: defaultConfigPath,
 		envPath:    defaultEnvPath,
-		resolvers:  make(map[string]Resolver),
+		resolvers:  make(map[string]registeredResolver),
 	}
 
 	for _, opt := range opts {
@@ -104,7 +113,9 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 			return cfg, fmt.Errorf("load env: %w", err)
 		}
 
-		l.resolvers[schemeEnv] = env
+		l.resolvers[schemeEnv] = registeredResolver{
+			resolver: env,
+		}
 	}
 
 	raw, err := os.ReadFile(l.configPath)
