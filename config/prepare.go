@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-func (e *expander) prepare(node any, target reflect.Type, path string, onResolve ResolutionCallback) (any, error) {
+func (e *expander) prepare(node any, target reflect.Type, tag reflect.StructTag, path string, onResolve ResolutionCallback) (any, error) {
 	if node == nil {
 		return nil, nil //nolint:nilnil // YAML null is a valid value.
 	}
@@ -18,9 +18,8 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 	value := reflect.New(target)
 
 	if ref, ok := reflect.TypeAssert[deferredReference](value); ok {
-		var policy refreshPolicy
-
-		if err := e.inspectReferences(node, &policy); err != nil {
+		policy, err := e.refreshPolicy(node, tag)
+		if err != nil {
 			return nil, err
 		}
 
@@ -32,7 +31,7 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 	switch v := node.(type) {
 	case map[string]any:
 		for key, child := range v {
-			childType := fieldType(target, key)
+			childType, childTag := lookupField(target, key)
 			if childType == nil {
 				continue
 			}
@@ -43,7 +42,7 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 				childPath = path + "." + key
 			}
 
-			prepared, err := e.prepare(child, childType, childPath, onResolve)
+			prepared, err := e.prepare(child, childType, childTag, childPath, onResolve)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", key, err)
 			}
@@ -59,7 +58,7 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 		for i, child := range v {
 			childPath := fmt.Sprintf("%s[%d]", path, i)
 
-			prepared, err := e.prepare(child, target.Elem(), childPath, onResolve)
+			prepared, err := e.prepare(child, target.Elem(), "", childPath, onResolve)
 			if err != nil {
 				return nil, fmt.Errorf("[%d]: %w", i, err)
 			}
@@ -71,22 +70,41 @@ func (e *expander) prepare(node any, target reflect.Type, path string, onResolve
 	return node, nil
 }
 
-func fieldType(target reflect.Type, key string) reflect.Type {
+func (e *expander) refreshPolicy(node any, tag reflect.StructTag) (refreshPolicy, error) {
+	refresh, err := parseRefreshTag(tag)
+	if err != nil {
+		return refreshPolicy{}, err
+	}
+
+	var policy refreshPolicy
+
+	if err := e.inspectReferences(node, &policy); err != nil {
+		return refreshPolicy{}, err
+	}
+
+	if !refresh {
+		policy.interval = 0
+	}
+
+	return policy, nil
+}
+
+func lookupField(target reflect.Type, key string) (reflect.Type, reflect.StructTag) {
 	switch target.Kind() {
 	case reflect.Map:
-		return target.Elem()
+		return target.Elem(), ""
 
 	case reflect.Struct:
 		for field := range target.Fields() {
 			name := fieldName(field)
 
 			if name != "" && strings.EqualFold(name, key) {
-				return field.Type
+				return field.Type, field.Tag
 			}
 		}
 	}
 
-	return nil
+	return nil, ""
 }
 
 func fieldName(field reflect.StructField) string {
@@ -103,5 +121,16 @@ func fieldName(field reflect.StructField) string {
 		return field.Name
 	default:
 		return name
+	}
+}
+
+func parseRefreshTag(tag reflect.StructTag) (bool, error) {
+	switch value := tag.Get("config"); value {
+	case "", "refresh=true":
+		return true, nil
+	case "refresh=false":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%w: unsupported config tag %q", ErrInvalidConfig, value)
 	}
 }

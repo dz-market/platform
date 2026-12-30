@@ -130,7 +130,7 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 
 	e := newExpander(l.resolvers)
 
-	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", l.onResolve)
+	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", "", l.onResolve)
 	if err != nil {
 		return cfg, err
 	}

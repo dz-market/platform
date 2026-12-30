@@ -299,6 +299,42 @@ func TestLoadDeferredReferences(t *testing.T) {
 	require.False(t, ok)
 }
 
+func TestLoadDeferredRefreshPolicy(t *testing.T) {
+	t.Parallel()
+
+	type cfg struct {
+		Value  Ref[string] `config:"refresh=false" yaml:"value"`
+		Nested struct {
+			Item Ref[testItem] `yaml:"item"`
+		} `yaml:"nested"`
+	}
+
+	got, err := Load[cfg](
+		t.Context(),
+		testdataFile("deferred.yml"),
+		WithResolver(
+			schemeEnv,
+			Env(noLookup),
+			WithRefreshInterval(30*time.Second),
+			WithMinRefreshInterval(time.Second),
+		),
+	)
+	require.NoError(t, err)
+
+	require.Equal(
+		t, refreshPolicy{
+			minManualInterval: time.Second,
+		}, got.Value.state.policy,
+	)
+
+	require.Equal(
+		t, refreshPolicy{
+			interval:          30 * time.Second,
+			minManualInterval: time.Second,
+		}, got.Nested.Item.state.policy,
+	)
+}
+
 func TestLoadWithResolverRetry(t *testing.T) {
 	t.Parallel()
 
