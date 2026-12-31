@@ -21,7 +21,7 @@ func TestRef_Refresh(t *testing.T) {
 				"NUMBER": "1",
 			}
 
-			cfg := loadDeferredConfig(t, withEnv(lookupFrom(vars)))
+			cfg := loadDeferredConfig(t, WithEnv(lookupFrom(vars)))
 
 			ref := &cfg.Nested.Item
 
@@ -76,7 +76,7 @@ func TestRef_Refresh(t *testing.T) {
 
 			cfg := loadDeferredConfig(
 				t,
-				withEnv(lookupFrom(vars)),
+				WithEnv(lookupFrom(vars)),
 				WithResolutionCallback(
 					func(_ context.Context, _ string, status Status) {
 						reported = status
