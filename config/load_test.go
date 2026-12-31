@@ -56,12 +56,11 @@ func testdataFile(name string) Option {
 	return WithPath(filepath.Join("testdata", name))
 }
 
-func loadDeferredConfig(t *testing.T, env Env, opts ...Option) testDeferredConfig {
+func loadDeferredConfig(t *testing.T, opts ...Option) testDeferredConfig {
 	t.Helper()
 
 	options := []Option{
 		testdataFile("deferred.yml"),
-		withEnv(env),
 	}
 
 	cfg, err := Load[testDeferredConfig](t.Context(), append(options, opts...)...)
@@ -280,11 +279,14 @@ func TestLoadDeferredReferences(t *testing.T) {
 	var lookups []string
 
 	cfg := loadDeferredConfig(
-		t, func(name string) (string, bool) {
-			lookups = append(lookups, name)
+		t,
+		withEnv(
+			func(name string) (string, bool) {
+				lookups = append(lookups, name)
 
-			return "value", true
-		},
+				return "value", true
+			},
+		),
 	)
 
 	require.Empty(t, lookups)

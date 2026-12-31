@@ -21,7 +21,7 @@ func TestRef_Refresh(t *testing.T) {
 				"NUMBER": "1",
 			}
 
-			cfg := loadDeferredConfig(t, lookupFrom(vars))
+			cfg := loadDeferredConfig(t, withEnv(lookupFrom(vars)))
 
 			ref := &cfg.Nested.Item
 
@@ -75,7 +75,8 @@ func TestRef_Refresh(t *testing.T) {
 			var reported Status
 
 			cfg := loadDeferredConfig(
-				t, lookupFrom(vars),
+				t,
+				withEnv(lookupFrom(vars)),
 				WithResolutionCallback(
 					func(_ context.Context, _ string, status Status) {
 						reported = status
@@ -139,7 +140,12 @@ func TestRef_Refresh(t *testing.T) {
 					}
 
 					cfg := loadDeferredConfig(
-						t, env,
+						t,
+						WithResolver(
+							schemeEnv,
+							Env(env),
+							WithMinRefreshInterval(time.Second),
+						),
 						WithResolutionCallback(
 							func(_ context.Context, _ string, _ Status) {
 								callbacks <- struct{}{}
@@ -174,6 +180,131 @@ func TestRef_Refresh(t *testing.T) {
 					require.True(t, cfg.Value.Ready())
 				},
 			)
+		},
+	)
+
+	t.Run(
+		"rate limited", func(t *testing.T) {
+			synctest.Test(
+				t, func(t *testing.T) {
+					const interval = 10 * time.Second
+
+					value := "first"
+
+					var lookups int
+					var callbacks int
+
+					env := func(_ string) (string, bool) {
+						lookups++
+
+						return value, true
+					}
+
+					cfg := loadDeferredConfig(
+						t,
+						WithResolver(
+							schemeEnv,
+							Env(env),
+							WithMinRefreshInterval(interval),
+						),
+						WithResolutionCallback(
+							func(_ context.Context, _ string, _ Status) {
+								callbacks++
+							},
+						),
+					)
+
+					ref := &cfg.Value
+
+					assertState := func(want string, calls int) {
+						t.Helper()
+
+						got, ok := ref.Get()
+						require.True(t, ok)
+						require.Equal(t, want, got)
+						require.Equal(t, calls, lookups)
+						require.Equal(t, calls, callbacks)
+					}
+
+					err := ref.Refresh(t.Context())
+					require.NoError(t, err)
+					assertState("first", 1)
+
+					previous := ref.Status()
+
+					value = "second"
+
+					time.Sleep(interval / 2)
+
+					err = ref.Refresh(t.Context())
+					require.ErrorIs(t, err, ErrRefreshRateLimited)
+					require.Equal(t, previous, ref.Status())
+					assertState("first", 1)
+
+					time.Sleep(interval / 2)
+
+					err = ref.Refresh(t.Context())
+					require.NoError(t, err)
+					assertState("second", 2)
+				},
+			)
+		},
+	)
+
+	t.Run(
+		"failed refresh counts as attempt", func(t *testing.T) {
+			synctest.Test(
+				t, func(t *testing.T) {
+					vars := map[string]string{}
+
+					cfg := loadDeferredConfig(
+						t,
+						WithResolver(
+							schemeEnv,
+							lookupFrom(vars),
+							WithMinRefreshInterval(10*time.Second),
+						),
+					)
+
+					ref := &cfg.Value
+
+					err := ref.Refresh(t.Context())
+					require.ErrorIs(t, err, ErrMissingReference)
+
+					vars["VALUE"] = "value"
+
+					err = ref.Refresh(t.Context())
+					require.ErrorIs(t, err, ErrRefreshRateLimited)
+				},
+			)
+		},
+	)
+}
+
+func TestRef_RefreshAutomatic(t *testing.T) {
+	synctest.Test(
+		t, func(t *testing.T) {
+			const interval = 10 * time.Second
+
+			var ref Ref[string]
+
+			ref.init("value", nil, "value", refreshPolicy{minManualInterval: interval}, nil)
+
+			err := ref.Refresh(t.Context())
+			require.NoError(t, err)
+
+			previous := ref.Status().LastLoadedAt
+
+			time.Sleep(interval / 2)
+
+			err = ref.refresh(t.Context(), false)
+			require.NoError(t, err)
+			require.True(t, ref.Status().LastLoadedAt.After(previous))
+
+			time.Sleep(interval / 2)
+
+			err = ref.Refresh(t.Context())
+			require.NoError(t, err)
 		},
 	)
 }

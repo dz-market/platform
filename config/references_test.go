@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -31,7 +32,12 @@ func TestStart(t *testing.T) {
 			}
 
 			cfg := loadDeferredConfig(
-				t, env,
+				t,
+				WithResolver(
+					schemeEnv,
+					Env(env),
+					WithMinRefreshInterval(10*time.Second),
+				),
 				WithResolutionCallback(
 					func(_ context.Context, path string, _ Status) {
 						paths <- path
@@ -67,6 +73,9 @@ func TestStart(t *testing.T) {
 			got, ok := cfg.Value.Get()
 			require.True(t, ok)
 			require.Equal(t, "value", got)
+
+			err = cfg.Value.Refresh(t.Context())
+			require.NoError(t, err)
 		},
 	)
 }

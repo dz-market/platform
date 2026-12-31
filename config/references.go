@@ -62,7 +62,7 @@ func (r *References) initialize(ctx context.Context) {
 		}
 
 		go func() {
-			_ = ref.Refresh(ctx)
+			_ = ref.refresh(ctx, false)
 		}()
 	}
 }

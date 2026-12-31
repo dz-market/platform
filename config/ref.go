@@ -11,6 +11,7 @@ import (
 type deferredReference interface {
 	init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback)
 	initialized() bool
+	refresh(ctx context.Context, manual bool) error
 
 	Ready() bool
 	Refresh(ctx context.Context) error
@@ -38,10 +39,11 @@ type refState[T any] struct {
 
 	current atomic.Pointer[T]
 
-	mu           sync.Mutex
-	inflight     *refreshCall
-	lastLoadedAt time.Time
-	lastError    error
+	mu                  sync.Mutex
+	inflight            *refreshCall
+	lastLoadedAt        time.Time
+	lastManualAttemptAt time.Time
+	lastError           error
 }
 
 type refreshPolicy struct {
@@ -74,45 +76,7 @@ func (r *Ref[T]) Ready() bool {
 }
 
 func (r *Ref[T]) Refresh(ctx context.Context) error {
-	if !r.initialized() {
-		return ErrUninitializedReference
-	}
-
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-
-	s := r.state
-
-	s.mu.Lock()
-
-	if call := s.inflight; call != nil {
-		s.mu.Unlock()
-
-		return call.wait(ctx)
-	}
-
-	call := &refreshCall{
-		done: make(chan struct{}),
-		err:  errRefreshInterrupted,
-	}
-
-	s.inflight = call
-	s.mu.Unlock()
-
-	var value *T
-
-	defer func() {
-		status := s.complete(call, value)
-
-		if s.onResolve != nil {
-			s.onResolve(ctx, s.path, status)
-		}
-	}()
-
-	value, call.err = s.load(ctx)
-
-	return call.err
+	return r.refresh(ctx, true)
 }
 
 func (r *Ref[T]) Status() Status {
@@ -140,6 +104,60 @@ func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path str
 
 func (r *Ref[T]) initialized() bool {
 	return r != nil && r.state != nil
+}
+
+func (r *Ref[T]) refresh(ctx context.Context, manual bool) error {
+	if !r.initialized() {
+		return ErrUninitializedReference
+	}
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	s := r.state
+
+	s.mu.Lock()
+
+	if call := s.inflight; call != nil {
+		s.mu.Unlock()
+
+		return call.wait(ctx)
+	}
+
+	if manual {
+		now := time.Now()
+
+		if !s.lastManualAttemptAt.IsZero() && now.Sub(s.lastManualAttemptAt) < s.policy.minManualInterval {
+			s.mu.Unlock()
+
+			return ErrRefreshRateLimited
+		}
+
+		s.lastManualAttemptAt = now
+	}
+
+	call := &refreshCall{
+		done: make(chan struct{}),
+		err:  errRefreshInterrupted,
+	}
+
+	s.inflight = call
+	s.mu.Unlock()
+
+	var value *T
+
+	defer func() {
+		status := s.complete(call, value)
+
+		if s.onResolve != nil {
+			s.onResolve(ctx, s.path, status)
+		}
+	}()
+
+	value, call.err = s.load(ctx)
+
+	return call.err
 }
 
 func (s *refState[T]) load(ctx context.Context) (*T, error) {
