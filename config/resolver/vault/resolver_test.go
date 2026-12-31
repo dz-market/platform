@@ -232,12 +232,17 @@ func newTestResolver(t *testing.T, status int, body string) *vault.Resolver {
 	)
 	t.Cleanup(server.Close)
 
-	cfg := api.DefaultConfig()
-	cfg.Address = server.URL
-	cfg.HttpClient = server.Client()
-	cfg.MaxRetries = 0
+	client, err := pvault.New(
+		pvault.Options{
+			Address: server.URL,
+			OverrideConfig: func(cfg *api.Config) error {
+				cfg.HttpClient = server.Client()
+				cfg.MaxRetries = 0
 
-	client, err := pvault.New(cfg)
+				return nil
+			},
+		},
+	)
 	require.NoError(t, err)
 
 	return vault.New(client)
