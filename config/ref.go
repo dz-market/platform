@@ -106,6 +106,7 @@ func (r *Ref[T]) initialized() bool {
 	return r != nil && r.state != nil
 }
 
+//revive:disable-next-line:flag-parameter // Only manual refreshes are subject to rate limiting.
 func (r *Ref[T]) refresh(ctx context.Context, manual bool) error {
 	if !r.initialized() {
 		return ErrUninitializedReference
