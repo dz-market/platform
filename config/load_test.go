@@ -40,10 +40,6 @@ func noLookup(string) (string, bool) {
 	return "", false
 }
 
-func withEnv(env Env) Option {
-	return WithResolver(schemeEnv, env)
-}
-
 func lookupFrom(vars map[string]string) Env {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
@@ -72,7 +68,7 @@ func loadDeferredConfig(t *testing.T, opts ...Option) testDeferredConfig {
 func TestLoadAppliesDefaults(t *testing.T) {
 	t.Parallel()
 
-	got, err := load[testConfig](t.Context(), testdataFile("valid.yml"), withEnv(noLookup))
+	got, err := load[testConfig](t.Context(), testdataFile("valid.yml"), WithEnv(noLookup))
 	require.NoError(t, err)
 
 	want := testConfig{
@@ -101,7 +97,7 @@ func TestLoadPrefersLookupOverDefaults(t *testing.T) {
 		},
 	)
 
-	got, err := load[testConfig](t.Context(), testdataFile("valid.yml"), withEnv(lookup))
+	got, err := load[testConfig](t.Context(), testdataFile("valid.yml"), WithEnv(lookup))
 	require.NoError(t, err)
 
 	want := testConfig{
@@ -138,7 +134,7 @@ func TestLoadErrors(t *testing.T) {
 			tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				_, err := load[testConfig](t.Context(), testdataFile(tt.file), withEnv(noLookup))
+				_, err := load[testConfig](t.Context(), testdataFile(tt.file), WithEnv(noLookup))
 				require.ErrorIs(t, err, tt.wantErr)
 			},
 		)
@@ -148,7 +144,7 @@ func TestLoadErrors(t *testing.T) {
 func TestLoadReportsMissingReferences(t *testing.T) {
 	t.Parallel()
 
-	_, err := load[testConfig](t.Context(), testdataFile("unresolved.yml"), withEnv(noLookup))
+	_, err := load[testConfig](t.Context(), testdataFile("unresolved.yml"), WithEnv(noLookup))
 	require.Error(t, err)
 
 	for _, ref := range []string{"${env:DURATION}", "${env:STRING}"} {
@@ -169,7 +165,7 @@ func TestLoadReadsEnvFile(t *testing.T) {
 func TestLoadValidates(t *testing.T) {
 	t.Parallel()
 
-	_, err := Load[validatable](t.Context(), testdataFile("empty.yml"), withEnv(noLookup))
+	_, err := Load[validatable](t.Context(), testdataFile("empty.yml"), WithEnv(noLookup))
 	require.ErrorIs(t, err, ErrValidation)
 }
 
@@ -238,7 +234,7 @@ func TestLoadTypedValues(t *testing.T) {
 	got, err := Load[valueConfig](
 		t.Context(),
 		testdataFile("typed.yml"),
-		withEnv(noLookup),
+		WithEnv(noLookup),
 		WithResolver("test", resolver),
 	)
 	require.NoError(t, err)
@@ -280,7 +276,7 @@ func TestLoadDeferredReferences(t *testing.T) {
 
 	cfg := loadDeferredConfig(
 		t,
-		withEnv(
+		WithEnv(
 			func(name string) (string, bool) {
 				lookups = append(lookups, name)
 
@@ -371,7 +367,7 @@ func TestLoadWithManager(t *testing.T) {
 					t.Context(),
 					Options{},
 					testdataFile(tt.file),
-					withEnv(noLookup),
+					WithEnv(noLookup),
 				)
 
 				if tt.wantErr {
@@ -411,7 +407,7 @@ func TestLoadWithResolverRetry(t *testing.T) {
 	got, err := Load[testConfig](
 		t.Context(),
 		testdataFile("custom.yml"),
-		withEnv(noLookup),
+		WithEnv(noLookup),
 		WithResolver("custom", resolver, WithRetry(retryOnce)),
 	)
 

@@ -39,6 +39,10 @@ func WithEnvPath(envPath string) Option {
 	}
 }
 
+func WithEnv(env Env) Option {
+	return WithResolver(schemeEnv, env)
+}
+
 func WithResolver(scheme string, r Resolver, opts ...ResolverOption) Option {
 	var options resolverOptions
 
