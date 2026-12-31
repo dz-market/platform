@@ -129,12 +129,8 @@ func TestManager_Run(t *testing.T) {
 					require.True(t, ok)
 					require.Equal(t, "value", got)
 
-					err = cfg.Value.Refresh(t.Context())
-					require.NoError(t, err)
-
-					err = manager.Shutdown(t.Context())
-					require.NoError(t, err)
-
+					require.NoError(t, cfg.Value.Refresh(t.Context()))
+					require.NoError(t, manager.Shutdown(t.Context()))
 					require.NoError(t, <-runErr)
 				},
 			)
@@ -155,9 +151,7 @@ func TestManager_Run(t *testing.T) {
 					err = manager.Run(t.Context())
 					require.Error(t, err)
 
-					err = manager.Shutdown(t.Context())
-					require.NoError(t, err)
-
+					require.NoError(t, manager.Shutdown(t.Context()))
 					require.NoError(t, <-runErr)
 				},
 			)
