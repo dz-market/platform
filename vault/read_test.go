@@ -47,9 +47,13 @@ func TestReadErrors(t *testing.T) {
 				defer server.Close()
 
 				client, err := vault.New(
-					&api.Config{
-						Address:    server.URL,
-						HttpClient: server.Client(),
+					vault.Options{
+						Address: server.URL,
+						OverrideConfig: func(cfg *api.Config) error {
+							cfg.HttpClient = server.Client()
+
+							return nil
+						},
 					},
 				)
 				if err != nil {
