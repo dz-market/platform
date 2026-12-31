@@ -537,6 +537,148 @@ func TestManager_DisabledPeriodicRefresh(t *testing.T) {
 	)
 }
 
+func TestManager_Refresh(t *testing.T) {
+	t.Parallel()
+
+	newPair := func(t *testing.T, env Env, policy refreshPolicy) (*Manager, *Ref[string], *Ref[string]) {
+		t.Helper()
+
+		manager, err := newManager(Options{})
+		require.NoError(t, err)
+
+		resolvers := map[string]registeredResolver{
+			schemeEnv: {
+				resolver: env,
+			},
+		}
+
+		var first, second Ref[string]
+
+		first.init("${env:FIRST}", resolvers, "first", policy, nil)
+		second.init("${env:SECOND}", resolvers, "second", refreshPolicy{}, nil)
+
+		manager.refs = []deferredReference{&first, &second}
+
+		return manager, &first, &second
+	}
+
+	assertValue := func(t *testing.T, ref *Ref[string], want string) {
+		t.Helper()
+
+		got, ok := ref.Get()
+		require.True(t, ok)
+		require.Equal(t, want, got)
+	}
+
+	t.Run(
+		"success", func(t *testing.T) {
+			t.Parallel()
+
+			vars := map[string]string{
+				"FIRST":  "a",
+				"SECOND": "b",
+			}
+
+			manager, first, second := newPair(t, lookupFrom(vars), refreshPolicy{})
+
+			err := manager.Refresh(t.Context())
+			require.NoError(t, err)
+
+			assertValue(t, first, "a")
+			assertValue(t, second, "b")
+
+			vars["FIRST"] = "a1"
+			vars["SECOND"] = "b1"
+
+			err = manager.Refresh(t.Context())
+			require.NoError(t, err)
+
+			assertValue(t, first, "a1")
+			assertValue(t, second, "b1")
+		},
+	)
+
+	t.Run(
+		"partial failure", func(t *testing.T) {
+			t.Parallel()
+
+			vars := map[string]string{
+				"SECOND": "b",
+			}
+
+			manager, first, second := newPair(t, lookupFrom(vars), refreshPolicy{})
+
+			err := manager.Refresh(t.Context())
+			require.ErrorIs(t, err, ErrMissingReference)
+
+			require.False(t, first.Ready())
+			assertValue(t, second, "b")
+		},
+	)
+
+	t.Run(
+		"rate limited", func(t *testing.T) {
+			t.Parallel()
+
+			synctest.Test(
+				t, func(t *testing.T) {
+					vars := map[string]string{
+						"FIRST":  "a",
+						"SECOND": "b",
+					}
+
+					manager, first, second := newPair(
+						t, lookupFrom(vars), refreshPolicy{
+							minManualInterval: 10 * time.Second,
+						},
+					)
+
+					err := manager.Refresh(t.Context())
+					require.NoError(t, err)
+
+					vars["FIRST"] = "a1"
+					vars["SECOND"] = "b1"
+
+					err = manager.Refresh(t.Context())
+					require.ErrorIs(t, err, ErrRefreshRateLimited)
+
+					assertValue(t, first, "a")
+					assertValue(t, second, "b1")
+				},
+			)
+		},
+	)
+
+	t.Run(
+		"context canceled", func(t *testing.T) {
+			t.Parallel()
+
+			manager, err := newManager(Options{})
+			require.NoError(t, err)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			err = manager.Refresh(ctx)
+			require.ErrorIs(t, err, context.Canceled)
+		},
+	)
+
+	t.Run(
+		"after shutdown", func(t *testing.T) {
+			t.Parallel()
+
+			manager, err := newManager(Options{})
+			require.NoError(t, err)
+
+			require.NoError(t, manager.Shutdown(t.Context()))
+
+			err = manager.Refresh(t.Context())
+			require.ErrorIs(t, err, ErrManagerStopped)
+		},
+	)
+}
+
 func TestManager_Shutdown(t *testing.T) {
 	t.Parallel()
 

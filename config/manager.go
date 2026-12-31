@@ -108,6 +108,37 @@ func (m *Manager) Check(ctx context.Context) error {
 	return nil
 }
 
+func (m *Manager) Refresh(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	m.mu.RLock()
+	stopped := m.state == stateStopped
+	m.mu.RUnlock()
+
+	if stopped {
+		return ErrManagerStopped
+	}
+
+	var wg sync.WaitGroup
+
+	//nolint:makezero // Preallocate entries to allow concurrent writes without additional synchronization.
+	errs := make([]error, len(m.refs))
+
+	for i, ref := range m.refs {
+		wg.Go(
+			func() {
+				errs[i] = ref.Refresh(ctx)
+			},
+		)
+	}
+
+	wg.Wait()
+
+	return errors.Join(errs...)
+}
+
 func (m *Manager) Shutdown(ctx context.Context) error {
 	m.mu.Lock()
 
