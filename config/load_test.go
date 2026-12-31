@@ -337,6 +337,60 @@ func TestLoadDeferredRefreshPolicy(t *testing.T) {
 	)
 }
 
+func TestLoadWithManager(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		file     string
+		wantRefs int
+		wantErr  bool
+	}{
+		{
+			name:     "success",
+			file:     "deferred.yml",
+			wantRefs: 2,
+		},
+		{
+			name: "without reference",
+			file: "empty.yml",
+		},
+		{
+			name:    "load error",
+			file:    "absent.yml",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				cfg, manager, err := LoadWithManager[testDeferredConfig](
+					t.Context(),
+					Options{},
+					testdataFile(tt.file),
+					withEnv(noLookup),
+				)
+
+				if tt.wantErr {
+					require.Error(t, err)
+					require.Nil(t, manager)
+					require.Zero(t, cfg)
+
+					return
+				}
+
+				require.NoError(t, err)
+				require.NotNil(t, manager)
+				require.Len(t, manager.refs, tt.wantRefs)
+				require.False(t, manager.Ready())
+			},
+		)
+	}
+}
+
 func TestLoadWithResolverRetry(t *testing.T) {
 	t.Parallel()
 

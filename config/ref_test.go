@@ -191,8 +191,10 @@ func TestRef_Refresh(t *testing.T) {
 
 					value := "first"
 
-					var lookups int
-					var callbacks int
+					var (
+						lookups   int
+						callbacks int
+					)
 
 					env := func(_ string) (string, bool) {
 						lookups++

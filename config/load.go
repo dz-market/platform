@@ -92,6 +92,24 @@ func Load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	return cfg, nil
 }
 
+func LoadWithManager[T any](ctx context.Context, options Options, opts ...Option) (T, *Manager, error) {
+	var zero T
+
+	manager, err := newManager(options)
+	if err != nil {
+		return zero, nil, err
+	}
+
+	cfg, err := Load[T](ctx, opts...)
+	if err != nil {
+		return zero, nil, err
+	}
+
+	manager.discover(reflect.ValueOf(&cfg))
+
+	return cfg, manager, nil
+}
+
 func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	l := loader{
 		configPath: defaultConfigPath,

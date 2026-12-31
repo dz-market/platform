@@ -11,6 +11,7 @@ import (
 type deferredReference interface {
 	init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback)
 	initialized() bool
+	refreshInterval() time.Duration
 	refresh(ctx context.Context, manual bool) error
 
 	Ready() bool
@@ -104,6 +105,10 @@ func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path str
 
 func (r *Ref[T]) initialized() bool {
 	return r != nil && r.state != nil
+}
+
+func (r *Ref[T]) refreshInterval() time.Duration {
+	return r.state.policy.interval
 }
 
 //revive:disable-next-line:flag-parameter // Only manual refreshes are subject to rate limiting.
