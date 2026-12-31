@@ -56,12 +56,11 @@ func testdataFile(name string) Option {
 	return WithPath(filepath.Join("testdata", name))
 }
 
-func loadDeferredConfig(t *testing.T, env Env, opts ...Option) testDeferredConfig {
+func loadDeferredConfig(t *testing.T, opts ...Option) testDeferredConfig {
 	t.Helper()
 
 	options := []Option{
 		testdataFile("deferred.yml"),
-		withEnv(env),
 	}
 
 	cfg, err := Load[testDeferredConfig](t.Context(), append(options, opts...)...)
@@ -280,11 +279,14 @@ func TestLoadDeferredReferences(t *testing.T) {
 	var lookups []string
 
 	cfg := loadDeferredConfig(
-		t, func(name string) (string, bool) {
-			lookups = append(lookups, name)
+		t,
+		withEnv(
+			func(name string) (string, bool) {
+				lookups = append(lookups, name)
 
-			return "value", true
-		},
+				return "value", true
+			},
+		),
 	)
 
 	require.Empty(t, lookups)
@@ -297,6 +299,96 @@ func TestLoadDeferredReferences(t *testing.T) {
 
 	_, ok = cfg.Nested.Item.Get()
 	require.False(t, ok)
+}
+
+func TestLoadDeferredRefreshPolicy(t *testing.T) {
+	t.Parallel()
+
+	type cfg struct {
+		Value  Ref[string] `config:"refresh=false" yaml:"value"`
+		Nested struct {
+			Item Ref[testItem] `yaml:"item"`
+		} `yaml:"nested"`
+	}
+
+	got, err := Load[cfg](
+		t.Context(),
+		testdataFile("deferred.yml"),
+		WithResolver(
+			schemeEnv,
+			Env(noLookup),
+			WithRefreshInterval(30*time.Second),
+			WithMinRefreshInterval(time.Second),
+		),
+	)
+	require.NoError(t, err)
+
+	require.Equal(
+		t, refreshPolicy{
+			minManualInterval: time.Second,
+		}, got.Value.state.policy,
+	)
+
+	require.Equal(
+		t, refreshPolicy{
+			interval:          30 * time.Second,
+			minManualInterval: time.Second,
+		}, got.Nested.Item.state.policy,
+	)
+}
+
+func TestLoadWithManager(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		file     string
+		wantRefs int
+		wantErr  bool
+	}{
+		{
+			name:     "success",
+			file:     "deferred.yml",
+			wantRefs: 2,
+		},
+		{
+			name: "without reference",
+			file: "empty.yml",
+		},
+		{
+			name:    "load error",
+			file:    "absent.yml",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				cfg, manager, err := LoadWithManager[testDeferredConfig](
+					t.Context(),
+					Options{},
+					testdataFile(tt.file),
+					withEnv(noLookup),
+				)
+
+				if tt.wantErr {
+					require.Error(t, err)
+					require.Nil(t, manager)
+					require.Zero(t, cfg)
+
+					return
+				}
+
+				require.NoError(t, err)
+				require.NotNil(t, manager)
+				require.Len(t, manager.refs, tt.wantRefs)
+				require.False(t, manager.Ready())
+			},
+		)
+	}
 }
 
 func TestLoadWithResolverRetry(t *testing.T) {
@@ -326,4 +418,81 @@ func TestLoadWithResolverRetry(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, calls)
 	require.Equal(t, "value", got.Nested.String)
+}
+
+func TestWithResolver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		scheme    string
+		opts      []ResolverOption
+		want      resolverOptions
+		wantRetry bool
+		wantErr   bool
+	}{
+		{
+			name:   "without options",
+			scheme: "test",
+		},
+		{
+			name:   "with options",
+			scheme: "test",
+			opts: []ResolverOption{
+				WithRetry(retryOnce),
+				WithRefreshInterval(30 * time.Second),
+				WithMinRefreshInterval(time.Second),
+			},
+			want: resolverOptions{
+				refreshInterval:    30 * time.Second,
+				minRefreshInterval: time.Second,
+			},
+			wantRetry: true,
+		},
+		{
+			name:    "invalid scheme",
+			scheme:  "invalid-scheme",
+			wantErr: true,
+		},
+		{
+			name:   "invalid options",
+			scheme: "test",
+			opts: []ResolverOption{
+				WithRefreshInterval(-time.Second),
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(
+			tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				l := loader{
+					resolvers: make(map[string]registeredResolver),
+				}
+
+				opt := WithResolver(tt.scheme, Env(noLookup), tt.opts...)
+				opt(&l)
+
+				if tt.wantErr {
+					require.Error(t, l.err)
+					require.Empty(t, l.resolvers)
+
+					return
+				}
+
+				require.NoError(t, l.err)
+				require.Contains(t, l.resolvers, tt.scheme)
+
+				entry := l.resolvers[tt.scheme]
+				require.Equal(t, tt.want.refreshInterval, entry.opts.refreshInterval)
+				require.Equal(t, tt.want.minRefreshInterval, entry.opts.minRefreshInterval)
+
+				_, retryEnabled := entry.resolver.(retryResolver)
+				require.Equal(t, tt.wantRetry, retryEnabled)
+			},
+		)
+	}
 }

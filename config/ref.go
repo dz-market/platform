@@ -9,8 +9,10 @@ import (
 )
 
 type deferredReference interface {
-	init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback)
+	init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback)
 	initialized() bool
+	refreshInterval() time.Duration
+	refresh(ctx context.Context, manual bool) error
 
 	Ready() bool
 	Refresh(ctx context.Context) error
@@ -31,16 +33,23 @@ type ResolutionCallback func(ctx context.Context, path string, status Status)
 
 type refState[T any] struct {
 	raw       any
-	resolvers map[string]Resolver
+	resolvers map[string]registeredResolver
 	path      string
+	policy    refreshPolicy
 	onResolve ResolutionCallback
 
 	current atomic.Pointer[T]
 
-	mu           sync.Mutex
-	inflight     *refreshCall
-	lastLoadedAt time.Time
-	lastError    error
+	mu                  sync.Mutex
+	inflight            *refreshCall
+	lastLoadedAt        time.Time
+	lastManualAttemptAt time.Time
+	lastError           error
+}
+
+type refreshPolicy struct {
+	interval          time.Duration
+	minManualInterval time.Duration
 }
 
 type refreshCall struct {
@@ -68,6 +77,42 @@ func (r *Ref[T]) Ready() bool {
 }
 
 func (r *Ref[T]) Refresh(ctx context.Context) error {
+	return r.refresh(ctx, true)
+}
+
+func (r *Ref[T]) Status() Status {
+	if !r.initialized() {
+		return Status{}
+	}
+
+	s := r.state
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.statusLocked()
+}
+
+func (r *Ref[T]) init(raw any, resolvers map[string]registeredResolver, path string, policy refreshPolicy, onResolve ResolutionCallback) {
+	r.state = &refState[T]{
+		raw:       raw,
+		resolvers: resolvers,
+		path:      path,
+		policy:    policy,
+		onResolve: onResolve,
+	}
+}
+
+func (r *Ref[T]) initialized() bool {
+	return r != nil && r.state != nil
+}
+
+func (r *Ref[T]) refreshInterval() time.Duration {
+	return r.state.policy.interval
+}
+
+//revive:disable-next-line:flag-parameter // Only manual refreshes are subject to rate limiting.
+func (r *Ref[T]) refresh(ctx context.Context, manual bool) error {
 	if !r.initialized() {
 		return ErrUninitializedReference
 	}
@@ -84,6 +129,18 @@ func (r *Ref[T]) Refresh(ctx context.Context) error {
 		s.mu.Unlock()
 
 		return call.wait(ctx)
+	}
+
+	if manual {
+		now := time.Now()
+
+		if !s.lastManualAttemptAt.IsZero() && now.Sub(s.lastManualAttemptAt) < s.policy.minManualInterval {
+			s.mu.Unlock()
+
+			return ErrRefreshRateLimited
+		}
+
+		s.lastManualAttemptAt = now
 	}
 
 	call := &refreshCall{
@@ -107,32 +164,6 @@ func (r *Ref[T]) Refresh(ctx context.Context) error {
 	value, call.err = s.load(ctx)
 
 	return call.err
-}
-
-func (r *Ref[T]) Status() Status {
-	if !r.initialized() {
-		return Status{}
-	}
-
-	s := r.state
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	return s.statusLocked()
-}
-
-func (r *Ref[T]) init(raw any, resolvers map[string]Resolver, path string, onResolve ResolutionCallback) {
-	r.state = &refState[T]{
-		raw:       raw,
-		resolvers: resolvers,
-		path:      path,
-		onResolve: onResolve,
-	}
-}
-
-func (r *Ref[T]) initialized() bool {
-	return r != nil && r.state != nil
 }
 
 func (s *refState[T]) load(ctx context.Context) (*T, error) {
@@ -198,4 +229,12 @@ func (c *refreshCall) wait(ctx context.Context) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+func (p *refreshPolicy) merge(opts resolverOptions) {
+	if opts.refreshInterval > 0 && (p.interval == 0 || opts.refreshInterval < p.interval) {
+		p.interval = opts.refreshInterval
+	}
+
+	p.minManualInterval = max(p.minManualInterval, opts.minRefreshInterval)
 }

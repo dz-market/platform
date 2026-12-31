@@ -2,7 +2,7 @@ package config
 
 import "reflect"
 
-func (r *References) discover(v reflect.Value) {
+func (m *Manager) discover(v reflect.Value) {
 	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
 		if v.IsNil() {
 			return
@@ -15,7 +15,7 @@ func (r *References) discover(v reflect.Value) {
 	case reflect.Struct:
 		if ref, ok := asReference(v); ok {
 			if ref.initialized() {
-				r.refs = append(r.refs, ref)
+				m.refs = append(m.refs, ref)
 			}
 
 			return
@@ -28,19 +28,19 @@ func (r *References) discover(v reflect.Value) {
 				continue
 			}
 
-			r.discover(v.Field(i))
+			m.discover(v.Field(i))
 		}
 
 	case reflect.Slice, reflect.Array:
 		for i := range v.Len() {
-			r.discover(v.Index(i))
+			m.discover(v.Index(i))
 		}
 
 	case reflect.Map:
 		iter := v.MapRange()
 
 		for iter.Next() {
-			r.discover(iter.Value())
+			m.discover(iter.Value())
 		}
 	}
 }

@@ -20,8 +20,10 @@ func testLookup(name string) (string, bool) {
 
 func newTestExpander() *expander {
 	return newExpander(
-		map[string]Resolver{
-			schemeEnv: Env(testLookup),
+		map[string]registeredResolver{
+			schemeEnv: {
+				resolver: Env(testLookup),
+			},
 		},
 	)
 }
@@ -158,8 +160,10 @@ func TestExpanderTypedValues(t *testing.T) {
 				)
 
 				e := newExpander(
-					map[string]Resolver{
-						"test": resolver,
+					map[string]registeredResolver{
+						"test": {
+							resolver: resolver,
+						},
 					},
 				)
 
@@ -226,14 +230,16 @@ func TestExpanderCachesResults(t *testing.T) {
 
 	calls := 0
 	e := newExpander(
-		map[string]Resolver{
-			"count": ResolverFunc(
-				func(context.Context, string) (any, error) {
-					calls++
+		map[string]registeredResolver{
+			"count": {
+				resolver: ResolverFunc(
+					func(context.Context, string) (any, error) {
+						calls++
 
-					return "value", nil
-				},
-			),
+						return "value", nil
+					},
+				),
+			},
 		},
 	)
 
@@ -247,12 +253,14 @@ func TestExpanderResolverFailure(t *testing.T) {
 
 	boom := errors.New("boom")
 	e := newExpander(
-		map[string]Resolver{
-			"fail": ResolverFunc(
-				func(context.Context, string) (any, error) {
-					return nil, boom
-				},
-			),
+		map[string]registeredResolver{
+			"fail": {
+				resolver: ResolverFunc(
+					func(context.Context, string) (any, error) {
+						return nil, boom
+					},
+				),
+			},
 		},
 	)
 

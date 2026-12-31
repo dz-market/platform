@@ -16,12 +16,12 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 
 	res, ok := e.cache[key]
 	if !ok {
-		resolver, err := e.resolver(ref)
+		entry, err := e.resolver(ref)
 		if err != nil {
 			return nil, err
 		}
 
-		res.value, res.err = resolver.Resolve(ctx, ref.target)
+		res.value, res.err = entry.resolver.Resolve(ctx, ref.target)
 		e.cache[key] = res
 	}
 
@@ -44,22 +44,24 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 	}
 }
 
-func (e *expander) resolver(ref reference) (Resolver, error) {
-	resolver, ok := e.resolvers[ref.scheme]
+func (e *expander) resolver(ref reference) (registeredResolver, error) {
+	entry, ok := e.resolvers[ref.scheme]
 	if !ok {
-		return nil, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
+		return registeredResolver{}, fmt.Errorf("%w: %s: unknown scheme %q", ErrInvalidReference, ref.raw, ref.scheme)
 	}
 
-	return resolver, nil
+	return entry, nil
 }
 
-func (e *expander) validateReference(ref reference) error {
-	resolver, err := e.resolver(ref)
+func (e *expander) inspectReference(ref reference, policy *refreshPolicy) error {
+	entry, err := e.resolver(ref)
 	if err != nil {
 		return err
 	}
 
-	validator, ok := resolver.(ReferenceValidator)
+	policy.merge(entry.opts)
+
+	validator, ok := entry.resolver.(ReferenceValidator)
 	if !ok {
 		return nil
 	}
@@ -71,21 +73,21 @@ func (e *expander) validateReference(ref reference) error {
 	return nil
 }
 
-func (e *expander) validateReferences(node any) error {
+func (e *expander) inspectReferences(node any, policy *refreshPolicy) error {
 	switch v := node.(type) {
 	case string:
-		return e.validateString(v)
+		return e.inspectString(v, policy)
 
 	case map[string]any:
 		for key, child := range v {
-			if err := e.validateReferences(child); err != nil {
+			if err := e.inspectReferences(child, policy); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
 
 	case []any:
 		for i, child := range v {
-			if err := e.validateReferences(child); err != nil {
+			if err := e.inspectReferences(child, policy); err != nil {
 				return fmt.Errorf("[%d]: %w", i, err)
 			}
 		}
@@ -94,7 +96,7 @@ func (e *expander) validateReferences(node any) error {
 	return nil
 }
 
-func (e *expander) validateString(text string) error {
+func (e *expander) inspectString(text string, policy *refreshPolicy) error {
 	for _, match := range refPattern.FindAllString(text, -1) {
 		if match == "$$" {
 			continue
@@ -105,7 +107,7 @@ func (e *expander) validateString(text string) error {
 			return err
 		}
 
-		if err := e.validateReference(ref); err != nil {
+		if err := e.inspectReference(ref, policy); err != nil {
 			return err
 		}
 	}

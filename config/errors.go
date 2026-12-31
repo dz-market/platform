@@ -13,6 +13,8 @@ var (
 	ErrMissingReference       = errors.New("missing reference")
 	ErrUninitializedReference = errors.New("uninitialized reference")
 	ErrReferencesNotReady     = errors.New("configuration references are not ready")
+	ErrRefreshRateLimited     = errors.New("reference refresh rate limited")
+	ErrManagerStopped         = errors.New("configuration manager stopped")
 
 	ErrInvalidValue   = errors.New("invalid configuration value")
 	ErrResolverFailed = errors.New("resolver failed")

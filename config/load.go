@@ -22,7 +22,7 @@ type Option func(*loader)
 type loader struct {
 	configPath string
 	envPath    string
-	resolvers  map[string]Resolver
+	resolvers  map[string]registeredResolver
 	onResolve  ResolutionCallback
 	err        error
 }
@@ -60,7 +60,16 @@ func WithResolver(scheme string, r Resolver, opts ...ResolverOption) Option {
 			return
 		}
 
-		l.resolvers[scheme] = r
+		if err := options.validate(); err != nil {
+			l.err = fmt.Errorf("resolver %q: %w", scheme, err)
+
+			return
+		}
+
+		l.resolvers[scheme] = registeredResolver{
+			resolver: r,
+			opts:     options,
+		}
 	}
 }
 
@@ -83,11 +92,29 @@ func Load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	return cfg, nil
 }
 
+func LoadWithManager[T any](ctx context.Context, options Options, opts ...Option) (T, *Manager, error) {
+	var zero T
+
+	manager, err := newManager(options)
+	if err != nil {
+		return zero, nil, err
+	}
+
+	cfg, err := Load[T](ctx, opts...)
+	if err != nil {
+		return zero, nil, err
+	}
+
+	manager.discover(reflect.ValueOf(&cfg))
+
+	return cfg, manager, nil
+}
+
 func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 	l := loader{
 		configPath: defaultConfigPath,
 		envPath:    defaultEnvPath,
-		resolvers:  make(map[string]Resolver),
+		resolvers:  make(map[string]registeredResolver),
 	}
 
 	for _, opt := range opts {
@@ -104,7 +131,9 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 			return cfg, fmt.Errorf("load env: %w", err)
 		}
 
-		l.resolvers[schemeEnv] = env
+		l.resolvers[schemeEnv] = registeredResolver{
+			resolver: env,
+		}
 	}
 
 	raw, err := os.ReadFile(l.configPath)
@@ -119,7 +148,7 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 
 	e := newExpander(l.resolvers)
 
-	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", l.onResolve)
+	prepared, err := e.prepare(tree, reflect.TypeFor[T](), "", "", l.onResolve)
 	if err != nil {
 		return cfg, err
 	}
