@@ -1,6 +1,7 @@
 package jwt
 
 import (
+	"context"
 	"crypto/rsa"
 	"errors"
 	"fmt"
@@ -9,28 +10,26 @@ import (
 	jwtgo "github.com/golang-jwt/jwt/v5"
 )
 
-var ErrInvalidToken = errors.New("invalid token")
-
-type VerifierOptions struct {
-	PublicKey *rsa.PublicKey
-	Issuer    string
-	Audience  []string
-}
-
 type Claims struct {
 	jwtgo.RegisteredClaims
 
 	SessionID uuid.UUID `json:"sid"`
 }
 
+type VerifierOptions struct {
+	PublicKeys PublicKeySource
+	Issuer     string
+	Audience   []string
+}
+
 type Verifier struct {
-	parser    *jwtgo.Parser
-	publicKey *rsa.PublicKey
+	parser     *jwtgo.Parser
+	publicKeys PublicKeySource
 }
 
 func NewVerifier(opts VerifierOptions) (*Verifier, error) {
-	if opts.PublicKey == nil {
-		return nil, errors.New("public key is required")
+	if opts.PublicKeys == nil {
+		return nil, errors.New("public key source is required")
 	}
 
 	if opts.Issuer == "" {
@@ -42,7 +41,7 @@ func NewVerifier(opts VerifierOptions) (*Verifier, error) {
 	}
 
 	return &Verifier{
-		publicKey: opts.PublicKey,
+		publicKeys: opts.PublicKeys,
 		parser: jwtgo.NewParser(
 			jwtgo.WithValidMethods([]string{jwtgo.SigningMethodRS256.Alg()}),
 			jwtgo.WithIssuer(opts.Issuer),
@@ -53,17 +52,54 @@ func NewVerifier(opts VerifierOptions) (*Verifier, error) {
 	}, nil
 }
 
-func (v *Verifier) Verify(token string) (Claims, error) {
+func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	var claims Claims
 
 	_, err := v.parser.ParseWithClaims(
-		token, &claims, func(*jwtgo.Token) (any, error) {
-			return v.publicKey, nil
+		token, &claims, func(token *jwtgo.Token) (any, error) {
+			kid, ok := token.Header["kid"].(string)
+			if !ok || kid == "" {
+				return nil, ErrInvalidToken
+			}
+
+			return v.resolvePublicKey(ctx, kid)
 		},
 	)
 	if err != nil {
+		if errors.Is(err, ErrPublicKeyUnavailable) || errors.Is(err, ErrInvalidToken) {
+			return Claims{}, err
+		}
+
 		return Claims{}, fmt.Errorf("%w: %w", ErrInvalidToken, err)
 	}
 
 	return claims, nil
+}
+
+func (v *Verifier) resolvePublicKey(ctx context.Context, kid string) (*rsa.PublicKey, error) {
+	keys, ok := v.publicKeys.Get()
+	if !ok {
+		return nil, ErrPublicKeyUnavailable
+	}
+
+	publicKey, ok := keys[kid]
+	if ok {
+		return publicKey, nil
+	}
+
+	if err := v.publicKeys.Refresh(ctx); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrPublicKeyUnavailable, err)
+	}
+
+	keys, ok = v.publicKeys.Get()
+	if !ok || len(keys) == 0 {
+		return nil, ErrPublicKeyUnavailable
+	}
+
+	publicKey, ok = keys[kid]
+	if !ok {
+		return nil, ErrInvalidToken
+	}
+
+	return publicKey, nil
 }
