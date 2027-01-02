@@ -69,20 +69,33 @@ func (e *expander) inspectReference(ref reference, policy *refreshPolicy) error 
 }
 
 func (e *expander) inspectReferences(node any, policy *refreshPolicy) error {
+	return walkReferences(
+		node, func(match string) error {
+			ref, err := parseReference(match)
+			if err != nil {
+				return err
+			}
+
+			return e.inspectReference(ref, policy)
+		},
+	)
+}
+
+func walkReferences(node any, visit func(match string) error) error {
 	switch v := node.(type) {
 	case string:
-		return e.inspectString(v, policy)
+		return walkString(v, visit)
 
 	case map[string]any:
 		for key, child := range v {
-			if err := e.inspectReferences(child, policy); err != nil {
+			if err := walkReferences(child, visit); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
 			}
 		}
 
 	case []any:
 		for i, child := range v {
-			if err := e.inspectReferences(child, policy); err != nil {
+			if err := walkReferences(child, visit); err != nil {
 				return fmt.Errorf("[%d]: %w", i, err)
 			}
 		}
@@ -91,18 +104,13 @@ func (e *expander) inspectReferences(node any, policy *refreshPolicy) error {
 	return nil
 }
 
-func (e *expander) inspectString(text string, policy *refreshPolicy) error {
+func walkString(text string, visit func(match string) error) error {
 	for _, match := range refPattern.FindAllString(text, -1) {
 		if match == "$$" {
 			continue
 		}
 
-		ref, err := parseReference(match)
-		if err != nil {
-			return err
-		}
-
-		if err := e.inspectReference(ref, policy); err != nil {
+		if err := visit(match); err != nil {
 			return err
 		}
 	}
