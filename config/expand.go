@@ -15,14 +15,14 @@ var refPattern = regexp.MustCompile(`\$\$|\$\{[^{}]*\}`)
 
 type expander struct {
 	resolvers map[string]registeredResolver
-	cache     map[string]result
+	cache     map[string]ResolveResult
 	errs      map[string]error
 }
 
 func newExpander(resolvers map[string]registeredResolver) *expander {
 	return &expander{
 		resolvers: resolvers,
-		cache:     make(map[string]result),
+		cache:     make(map[string]ResolveResult),
 		errs:      make(map[string]error),
 	}
 }

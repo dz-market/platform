@@ -6,11 +6,6 @@ import (
 	"fmt"
 )
 
-type result struct {
-	value any
-	err   error
-}
-
 func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 	key := ref.key()
 
@@ -21,26 +16,26 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 			return nil, err
 		}
 
-		res.value, res.err = entry.resolver.Resolve(ctx, ref.target)
+		res.Value, res.Err = entry.resolver.Resolve(ctx, ref.target)
 		e.cache[key] = res
 	}
 
 	switch {
-	case res.err == nil:
-		return res.value, nil
+	case res.Err == nil:
+		return res.Value, nil
 
-	case errors.Is(res.err, ErrNotFound) && ref.hasFallback:
+	case errors.Is(res.Err, ErrNotFound) && ref.hasFallback:
 		return ref.fallback, nil
 
-	case errors.Is(res.err, ErrNotFound):
+	case errors.Is(res.Err, ErrNotFound):
 		return nil, fmt.Errorf("%w: %s", ErrMissingReference, ref.raw)
 
-	case errors.Is(res.err, ErrInvalidReference),
-		errors.Is(res.err, ErrInvalidValue):
-		return nil, fmt.Errorf("%s: %w", ref.raw, res.err)
+	case errors.Is(res.Err, ErrInvalidReference),
+		errors.Is(res.Err, ErrInvalidValue):
+		return nil, fmt.Errorf("%s: %w", ref.raw, res.Err)
 
 	default:
-		return nil, fmt.Errorf("%w: %s: %w", ErrResolverFailed, ref.raw, res.err)
+		return nil, fmt.Errorf("%w: %s: %w", ErrResolverFailed, ref.raw, res.Err)
 	}
 }
 

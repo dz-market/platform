@@ -10,6 +10,15 @@ type Resolver interface {
 	Resolve(ctx context.Context, ref string) (any, error)
 }
 
+type GroupedResolver interface {
+	ResolveGroup(ctx context.Context, refs []string) (map[string]ResolveResult, error)
+}
+
+type ResolveResult struct {
+	Value any
+	Err   error
+}
+
 type ReferenceValidator interface {
 	ValidateReference(ref string) error
 }
