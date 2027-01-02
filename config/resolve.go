@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 )
 
 func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
@@ -36,6 +38,44 @@ func (e *expander) resolve(ctx context.Context, ref reference) (any, error) {
 
 	default:
 		return nil, fmt.Errorf("%w: %s: %w", ErrResolverFailed, ref.raw, res.Err)
+	}
+}
+
+func (e *expander) resolveGroups(ctx context.Context, groups referenceGroups) {
+	for scheme, targets := range groups {
+		entry, ok := e.resolvers[scheme]
+		if !ok {
+			continue
+		}
+
+		resolver, ok := entry.resolver.(GroupedResolver)
+		if !ok {
+			continue
+		}
+
+		refs := slices.Sorted(maps.Keys(targets))
+
+		results, err := resolver.ResolveGroup(ctx, refs)
+
+		for _, target := range refs {
+			ref := reference{
+				scheme: scheme,
+				target: target,
+			}
+
+			if err != nil {
+				e.cache[ref.key()] = ResolveResult{Err: err}
+
+				continue
+			}
+
+			result, ok := results[target]
+			if !ok {
+				result.Err = fmt.Errorf("resolver returned no result for %q", target)
+			}
+
+			e.cache[ref.key()] = result
+		}
 	}
 }
 

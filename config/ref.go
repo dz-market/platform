@@ -169,9 +169,8 @@ func (r *Ref[T]) refresh(ctx context.Context, manual bool) error {
 func (s *refState[T]) load(ctx context.Context) (*T, error) {
 	e := newExpander(s.resolvers)
 
-	expanded := e.node(ctx, s.raw)
-
-	if err := e.err(); err != nil {
+	expanded, err := e.expand(ctx, s.raw)
+	if err != nil {
 		return nil, err
 	}
 

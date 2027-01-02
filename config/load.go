@@ -157,9 +157,8 @@ func load[T any](ctx context.Context, opts ...Option) (cfg T, err error) {
 		return cfg, err
 	}
 
-	expanded := e.node(ctx, prepared)
-
-	if err := e.err(); err != nil {
+	expanded, err := e.expand(ctx, prepared)
+	if err != nil {
 		return cfg, err
 	}
 

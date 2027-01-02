@@ -27,6 +27,20 @@ func newExpander(resolvers map[string]registeredResolver) *expander {
 	}
 }
 
+func (e *expander) expand(ctx context.Context, node any) (any, error) {
+	groups := e.collectReferences(node)
+
+	e.resolveGroups(ctx, groups)
+
+	expanded := e.node(ctx, node)
+
+	if err := e.err(); err != nil {
+		return nil, err
+	}
+
+	return expanded, nil
+}
+
 func (e *expander) node(ctx context.Context, node any) any {
 	switch v := node.(type) {
 	case string:
