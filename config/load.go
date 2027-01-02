@@ -51,10 +51,7 @@ func WithResolver(scheme string, r Resolver, opts ...ResolverOption) Option {
 	}
 
 	if options.retry != nil {
-		r = retryResolver{
-			resolver: r,
-			retry:    options.retry,
-		}
+		r = withRetry(r, options.retry)
 	}
 
 	return func(l *loader) {
